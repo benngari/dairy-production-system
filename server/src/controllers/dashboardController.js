@@ -13,8 +13,10 @@ exports.getDashboardData = async (req, res) => {
     const todayProductions = await Production.find({ date: { $gte: today, $lt: tomorrow } });
 
     // Use milkLitres (new batches) with milkQuantity as a fallback (legacy recipes)
-    const totalMilkUsed = todayProductions.reduce((sum, p) => sum + (p.milkLitres || p.milkQuantity || 0), 0);
+        const totalMilkUsed = todayProductions.reduce((sum, p) => sum + (p.milkLitres || p.milkQuantity || 0), 0);
     const totalOutput = todayProductions.reduce((sum, p) => sum + (p.producedQuantity || 0), 0);
+    const totalRevenue = todayProductions.reduce((sum, p) => sum + (p.revenue?.totalRevenue || 0), 0);
+    const totalProfit = todayProductions.reduce((sum, p) => sum + (p.profit || 0), 0);
 
     const allIngredients = await Ingredient.find();
     const lowStock = allIngredients.filter(ing => ing.stock < ing.minStock);
@@ -91,10 +93,12 @@ exports.getDashboardData = async (req, res) => {
     const totalBottlesProduced = bottlesProducedAgg.reduce((sum, b) => sum + b.bottles, 0);
 
     res.json({
-      today: {
+            today: {
         productions: todayProductions.length,
         milkUsed: totalMilkUsed,
-        output: totalOutput
+        output: totalOutput,
+        revenue: totalRevenue,
+        profit: totalProfit
       },
       lowStock,
       lowStockPackaging,
