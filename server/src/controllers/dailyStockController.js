@@ -1,10 +1,13 @@
 const DailyStock = require('../models/DailyStock');
 const Settings = require('../models/Settings');
+const BottleSize = require('../models/BottleSize');
 const { logAction } = require('../utils/auditLog');
 const { PRODUCT_TYPES } = require('../config/productionConstants');
 
 const PRODUCTS = PRODUCT_TYPES;
-const SIZES = ['500ml', '1L', '2L', '3L', '5L'];
+// SIZES used to be a hardcoded array here. Now pulled from the BottleSize
+// collection so the daily carry-forward auto-creates a row for any active
+// size (including new ones like 1.5L) without a code change.
 
 function normalizeDate(dateStr) {
   const d = dateStr ? new Date(dateStr) : new Date();
@@ -19,6 +22,8 @@ exports.getDailyStock = async (req, res) => {
     const today = normalizeDate();
     const isToday = date.getTime() === today.getTime();
     const settings = (await Settings.findOne()) || {};
+    const activeSizes = await BottleSize.find({ isActive: true }).sort({ sortOrder: 1, litres: 1 });
+    const SIZES = activeSizes.map(s => s.label);
 
     const rows = [];
     for (const productType of PRODUCTS) {

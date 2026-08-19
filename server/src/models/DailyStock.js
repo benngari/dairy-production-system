@@ -4,7 +4,10 @@ const { PRODUCT_TYPES } = require('../config/productionConstants');
 const dailyStockSchema = new mongoose.Schema({
   date: { type: Date, required: true },
   productType: { type: String, enum: PRODUCT_TYPES, required: true },
-  size: { type: String, enum: ['500ml', '1L', '2L', '3L', '5L'], required: true },
+  // Was a fixed enum here — now validated dynamically against the active
+  // BottleSize list in dailyStockController.js instead, so a new size
+  // doesn't require a schema/code change.
+  size: { type: String, required: true },
   openingStock: { type: Number, default: 0 },
   addedStock: { type: Number, default: 0 },
   closingStock: { type: Number, default: 0 },

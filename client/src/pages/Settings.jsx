@@ -2,18 +2,29 @@ import React, { useState, useEffect } from 'react';
 import api from '../api/client';
 import toast from 'react-hot-toast';
 
-const YOGHURT_SIZES = ['500ml', '1L', '2L', '3L', '5L'];
-const MALA_SIZES = ['500ml', '1L', '2L', '3L', '5L'];
-const KEFIR_SIZES = ['500ml', '1L', '2L', '3L', '5L'];
-
 const Settings = () => {
   const [settings, setSettings] = useState({
     sellingPrices: { yoghurt: {}, mala: {}, kefir: {} }
   });
 
+  // Bottle sizes used to be three separate hardcoded arrays
+  // (YOGHURT_SIZES/MALA_SIZES/KEFIR_SIZES, always identical). They're now
+  // fetched from /api/bottle-sizes, and this page also lets an
+  // Administrator add a new size (e.g. 1.5L) directly — it'll then appear
+  // here, in Packaging, and in Production Calculator with no code change.
+  const [bottleSizes, setBottleSizes] = useState([]);
+  const [newSize, setNewSize] = useState({ label: '', litres: '' });
+  const [addingSize, setAddingSize] = useState(false);
+
   useEffect(() => {
     api.get('/settings').then(res => setSettings(res.data));
+    fetchBottleSizes();
   }, []);
+
+  const fetchBottleSizes = async () => {
+    const res = await api.get('/bottle-sizes');
+    setBottleSizes(res.data);
+  };
 
   const handleChange = (e) => {
     setSettings({ ...settings, [e.target.name]: e.target.value });
@@ -42,9 +53,109 @@ const Settings = () => {
     }
   };
 
+  const handleAddBottleSize = async (e) => {
+    e.preventDefault();
+    if (!newSize.label.trim() || !newSize.litres) {
+      toast.error('Enter both a label (e.g. 1.5L) and litres (e.g. 1.5)');
+      return;
+    }
+    setAddingSize(true);
+    try {
+      await api.post('/bottle-sizes', {
+        label: newSize.label.trim(),
+        litres: parseFloat(newSize.litres)
+      });
+      toast.success(`${newSize.label.trim()} added`);
+      setNewSize({ label: '', litres: '' });
+      fetchBottleSizes();
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Error adding bottle size');
+    } finally {
+      setAddingSize(false);
+    }
+  };
+
+  const handleDeactivateBottleSize = async (size) => {
+    if (!window.confirm(`Remove "${size.label}" from active bottle sizes? Existing records using it are unaffected.`)) return;
+    try {
+      await api.delete(`/bottle-sizes/${size._id}`);
+      toast.success(`${size.label} deactivated`);
+      fetchBottleSizes();
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Error deactivating bottle size');
+    }
+  };
+
+  const renderPriceGrid = (product, label, blankNote) => (
+    <div>
+      <h3 className="font-semibold mb-2">{label} Selling Prices (KSh)</h3>
+      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2">
+        {bottleSizes.map(({ label: size }) => (
+          <div key={size}>
+            <label className="block text-xs text-gray-500">{size}</label>
+            <input
+              type="number"
+              value={settings.sellingPrices?.[product]?.[size] ?? ''}
+              onChange={(e) => handlePriceChange(product, size, e.target.value)}
+              placeholder="TBD"
+              className="border p-2 rounded w-full"
+            />
+          </div>
+        ))}
+      </div>
+      {blankNote && <p className="text-xs text-gray-500 mt-1">{blankNote}</p>}
+    </div>
+  );
+
   return (
     <div>
       <h1 className="text-2xl font-bold mb-4">Settings</h1>
+
+      {/* Bottle Sizes management — separate from the main Settings form
+          since it saves immediately (its own collection), not on "Save
+          Settings" below. */}
+      <div className="bg-white p-4 rounded shadow max-w-lg mb-6">
+        <h3 className="font-semibold mb-2">Bottle Sizes</h3>
+        <p className="text-xs text-gray-500 mb-3">
+          Add a new bottle size here and it becomes available across Packaging, Production Calculator, and pricing below — no developer change needed.
+        </p>
+        <div className="flex flex-wrap gap-2 mb-3">
+          {bottleSizes.map(size => (
+            <span key={size._id} className="inline-flex items-center gap-1 bg-stone-100 border rounded px-2 py-1 text-sm">
+              {size.label} <span className="text-gray-400">({size.litres}L)</span>
+              <button
+                type="button"
+                onClick={() => handleDeactivateBottleSize(size)}
+                className="text-red-500 hover:text-red-700 ml-1"
+                title="Deactivate this size"
+              >
+                ×
+              </button>
+            </span>
+          ))}
+        </div>
+        <form onSubmit={handleAddBottleSize} className="flex gap-2">
+          <input
+            type="text"
+            placeholder="Label (e.g. 1.5L)"
+            value={newSize.label}
+            onChange={(e) => setNewSize({ ...newSize, label: e.target.value })}
+            className="border p-2 rounded flex-1"
+          />
+          <input
+            type="number"
+            step="0.01"
+            placeholder="Litres (e.g. 1.5)"
+            value={newSize.litres}
+            onChange={(e) => setNewSize({ ...newSize, litres: e.target.value })}
+            className="border p-2 rounded w-32"
+          />
+          <button type="submit" disabled={addingSize} className="bg-green-600 text-white px-4 py-2 rounded disabled:opacity-50">
+            Add
+          </button>
+        </form>
+      </div>
+
       <form onSubmit={handleSubmit} className="bg-white p-4 rounded shadow max-w-lg space-y-4">
         <div>
           <label className="block text-sm font-medium">Company Name</label>
@@ -94,61 +205,9 @@ const Settings = () => {
           </p>
         </div>
 
-        <div>
-          <h3 className="font-semibold mb-2">Yoghurt Selling Prices (KSh)</h3>
-          <div className="grid grid-cols-5 gap-2">
-            {YOGHURT_SIZES.map(size => (
-              <div key={size}>
-                <label className="block text-xs text-gray-500">{size}</label>
-                <input
-                  type="number"
-                  value={settings.sellingPrices?.yoghurt?.[size] ?? ''}
-                  onChange={(e) => handlePriceChange('yoghurt', size, e.target.value)}
-                  placeholder={size === '2L' ? 'TBD' : ''}
-                  className="border p-2 rounded w-full"
-                />
-              </div>
-            ))}
-          </div>
-        </div>
-
-        <div>
-          <h3 className="font-semibold mb-2">Mala Selling Prices (KSh)</h3>
-          <div className="grid grid-cols-5 gap-2">
-            {MALA_SIZES.map(size => (
-              <div key={size}>
-                <label className="block text-xs text-gray-500">{size}</label>
-                <input
-                  type="number"
-                  value={settings.sellingPrices?.mala?.[size] ?? ''}
-                  onChange={(e) => handlePriceChange('mala', size, e.target.value)}
-                  placeholder={size === '2L' ? 'TBD' : ''}
-                  className="border p-2 rounded w-full"
-                />
-              </div>
-            ))}
-          </div>
-          <p className="text-xs text-gray-500 mt-1">2L prices are left blank until the client confirms them.</p>
-        </div>
-
-        <div>
-          <h3 className="font-semibold mb-2">Kefir Selling Prices (KSh)</h3>
-          <div className="grid grid-cols-5 gap-2">
-            {KEFIR_SIZES.map(size => (
-              <div key={size}>
-                <label className="block text-xs text-gray-500">{size}</label>
-                <input
-                  type="number"
-                  value={settings.sellingPrices?.kefir?.[size] ?? ''}
-                  onChange={(e) => handlePriceChange('kefir', size, e.target.value)}
-                  placeholder="TBD"
-                  className="border p-2 rounded w-full"
-                />
-              </div>
-            ))}
-          </div>
-          <p className="text-xs text-gray-500 mt-1">All Kefir prices start blank until you set them here.</p>
-        </div>
+        {renderPriceGrid('yoghurt', 'Yoghurt', null)}
+        {renderPriceGrid('mala', 'Mala', 'Leave a size blank until the client confirms its price.')}
+        {renderPriceGrid('kefir', 'Kefir', 'All Kefir prices start blank until you set them here.')}
 
         <button type="submit" className="bg-green-600 text-white px-4 py-2 rounded">Save Settings</button>
       </form>

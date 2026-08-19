@@ -12,28 +12,20 @@ const settingsSchema = new mongoose.Schema({
   labourCostPerBatch: { type: Number, default: 335 },
   consumablesMarkup: { type: Number, default: 5 },
   cultureCostPerSachet: { type: Number, default: 0 },
+    // Changed from fixed per-size sub-fields ('500ml','1L','2L','3L','5L') to
+  // Mixed (arbitrary-key objects) per product. A fixed-key schema meant
+  // every new bottle size (e.g. 1.5L) needed a model change + deploy;
+  // Mixed accepts any size label BottleSize defines, with no schema change
+  // ever again. Chose Mixed over Mongoose's Map type after testing — Map
+  // has a real quirk where Object.assign()'ing sibling Map paths in the
+  // same nested object silently drops values on some of them (reproduced
+  // in testing). Mixed behaves like a plain object end-to-end (reads,
+  // Object.assign in updateSettings, and JSON output all work exactly like
+  // the old fixed-key version) so the frontend needs zero changes.
   sellingPrices: {
-    yoghurt: {
-      '500ml': { type: Number, default: 85 },
-      '1L': { type: Number, default: 160 },
-      '2L': { type: Number, default: null },
-      '3L': { type: Number, default: 450 },
-      '5L': { type: Number, default: 700 }
-    },
-    mala: {
-      '500ml': { type: Number, default: null },
-      '1L': { type: Number, default: 130 },
-      '2L': { type: Number, default: null },
-      '3L': { type: Number, default: 350 },
-      '5L': { type: Number, default: 550 }
-    },
-    kefir: {
-      '500ml': { type: Number, default: null },
-      '1L': { type: Number, default: null },
-      '2L': { type: Number, default: null },
-      '3L': { type: Number, default: null },
-      '5L': { type: Number, default: null }
-    }
+    yoghurt: { type: mongoose.Schema.Types.Mixed, default: { '500ml': 85, '1L': 160, '3L': 450, '5L': 700 } },
+    mala: { type: mongoose.Schema.Types.Mixed, default: { '1L': 130, '3L': 350, '5L': 550 } },
+    kefir: { type: mongoose.Schema.Types.Mixed, default: {} }
   },
   updatedAt: { type: Date, default: Date.now }
 });

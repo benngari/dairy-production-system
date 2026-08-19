@@ -3,21 +3,32 @@ import api from '../api/client';
 import toast from 'react-hot-toast';
 import { useAuth } from '../context/AuthContext';
 
-const BOTTLE_SIZES = ['500ml', '1L', '2L', '3L', '5L'];
-
 const Packaging = () => {
   const { user } = useAuth();
   const [items, setItems] = useState([]);
-  const [form, setForm] = useState({ size: '500ml', stock: 0, minStock: 10, unitCost: 0, supplier: '' });
+  const [bottleSizes, setBottleSizes] = useState([]);
+  const [form, setForm] = useState({ size: '', stock: 0, minStock: 10, unitCost: 0, supplier: '' });
   const [editing, setEditing] = useState(null);
 
   useEffect(() => {
     fetchItems();
+    fetchBottleSizes();
   }, []);
 
   const fetchItems = async () => {
     const res = await api.get('/packaging');
     setItems(res.data);
+  };
+
+  // Bottle sizes now come from Settings > Bottle Sizes (Administrator-managed)
+  // instead of a hardcoded array — adding a new size there makes it appear
+  // here immediately, no code change needed.
+  const fetchBottleSizes = async () => {
+    const res = await api.get('/bottle-sizes');
+    setBottleSizes(res.data);
+    if (res.data.length && !form.size) {
+      setForm(f => ({ ...f, size: res.data[0].label }));
+    }
   };
 
   const handleSubmit = async (e) => {
@@ -31,7 +42,7 @@ const Packaging = () => {
         toast.success('Added');
       }
       fetchItems();
-      setForm({ size: '500ml', stock: 0, minStock: 10, unitCost: 0, supplier: '' });
+      setForm({ size: bottleSizes[0]?.label || '', stock: 0, minStock: 10, unitCost: 0, supplier: '' });
       setEditing(null);
     } catch (err) {
       toast.error(err.response?.data?.message || 'Error');
@@ -60,7 +71,7 @@ const Packaging = () => {
       <h1 className="text-2xl font-bold mb-4">Bottle / Packaging Inventory</h1>
       <form onSubmit={handleSubmit} className="bg-white p-4 rounded shadow mb-6 grid grid-cols-3 gap-4">
         <select value={form.size} onChange={(e) => setForm({ ...form, size: e.target.value })} className="border p-2 rounded">
-          {BOTTLE_SIZES.map(s => <option key={s} value={s}>{s}</option>)}
+          {bottleSizes.map(s => <option key={s._id} value={s.label}>{s.label}</option>)}
         </select>
         <input type="number" placeholder="Stock" value={form.stock} onChange={(e) => setForm({...form, stock: parseFloat(e.target.value)})} className="border p-2 rounded" />
         <input type="number" placeholder="Min Stock" value={form.minStock} onChange={(e) => setForm({...form, minStock: parseFloat(e.target.value)})} className="border p-2 rounded" />
