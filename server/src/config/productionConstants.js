@@ -22,13 +22,9 @@ module.exports = {
     'Pineapple': 'Annatto Colour',
     'Vanilla': null
   },
-  COLOUR_OPTIONS: ['Annatto Colour', 'Red Beet Colour', 'Lutein'],
-  BOTTLE_LITRES: {
-    '500ml': 0.5,
-    '1L': 1,
-    '2L': 2,
-    '3L': 3,
-    '5L': 5
-  },
-  BOTTLE_SIZES: ['500ml', '1L', '2L', '3L', '5L']
+  COLOUR_OPTIONS: ['Annatto Colour', 'Red Beet Colour', 'Lutein']
+  // BOTTLE_LITRES / BOTTLE_SIZES used to live here as hardcoded maps.
+  // They're now the BottleSize collection (server/src/models/BottleSize.js)
+  // so sizes can be added by an Administrator without a code change.
+  // See productionController.js / dailyStockController.js for lookups.
 };
