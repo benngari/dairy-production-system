@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import api from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import toast from 'react-hot-toast';
+import EmptyState from '../components/EmptyState';
 
 const Reports = () => {
   const [tab, setTab] = useState('history');
@@ -203,6 +204,9 @@ const Reports = () => {
             <ExportButtons />
           </div>
 
+          {history.length === 0 ? (
+            <EmptyState icon="📋" title="No batches recorded yet" subtitle="Batches you record in Production Calculator will show up here." />
+          ) : (
           <table className="min-w-full bg-white shadow rounded">
             <thead>
               <tr className="border-b">
@@ -245,6 +249,7 @@ const Reports = () => {
               ))}
             </tbody>
           </table>
+          )}
         </>
       )}
 
@@ -264,6 +269,9 @@ const Reports = () => {
             </div>
             <ExportButtons />
           </div>
+          {summary.length === 0 ? (
+            <EmptyState icon="📊" title="No summary data yet" subtitle="Once batches are recorded, this view rolls them up by day, week, or month." />
+          ) : (
           <table className="min-w-full bg-white shadow rounded">
             <thead>
               <tr className="border-b">
@@ -290,6 +298,7 @@ const Reports = () => {
               ))}
             </tbody>
           </table>
+          )}
         </>
       )}
 
@@ -298,6 +307,9 @@ const Reports = () => {
           <div className="mb-4 flex justify-end">
             <ExportButtons />
           </div>
+          {ingredientUsage.length === 0 ? (
+            <EmptyState icon="🧪" title="No ingredient usage yet" subtitle="Ingredient consumption from recorded batches will appear here." />
+          ) : (
           <table className="min-w-full bg-white shadow rounded">
             <thead>
               <tr className="border-b">
@@ -316,6 +328,7 @@ const Reports = () => {
               ))}
             </tbody>
           </table>
+          )}
         </>
       )}
 
@@ -327,19 +340,27 @@ const Reports = () => {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div className="bg-white p-4 rounded shadow">
               <h3 className="font-semibold mb-2">Ingredients Consumed</h3>
-              <ul className="text-sm space-y-1">
-                {(consumption.ingredients || []).map((i, idx) => (
-                  <li key={idx}>{i.name}: {i.totalUsed.toFixed(2)} {i.unit}</li>
-                ))}
-              </ul>
+              {(consumption.ingredients || []).length === 0 ? (
+                <EmptyState icon="🧪" title="Nothing consumed yet" />
+              ) : (
+                <ul className="text-sm space-y-1">
+                  {(consumption.ingredients || []).map((i, idx) => (
+                    <li key={idx}>{i.name}: {i.totalUsed.toFixed(2)} {i.unit}</li>
+                  ))}
+                </ul>
+              )}
             </div>
             <div className="bg-white p-4 rounded shadow">
               <h3 className="font-semibold mb-2">Bottles Consumed</h3>
-              <ul className="text-sm space-y-1">
-                {(consumption.packaging || []).map((p, idx) => (
-                  <li key={idx}>{p.size}: {p.totalUsed} bottles</li>
-                ))}
-              </ul>
+              {(consumption.packaging || []).length === 0 ? (
+                <EmptyState icon="🍼" title="No bottles used yet" />
+              ) : (
+                <ul className="text-sm space-y-1">
+                  {(consumption.packaging || []).map((p, idx) => (
+                    <li key={idx}>{p.size}: {p.totalUsed} bottles</li>
+                  ))}
+                </ul>
+              )}
             </div>
           </div>
         </>
@@ -362,6 +383,9 @@ const Reports = () => {
 
           <div className="bg-white p-4 rounded shadow">
             <h3 className="font-semibold mb-2">Daily Totals</h3>
+            {dailyStockSummary.length === 0 ? (
+              <EmptyState icon="📅" title="No sales recorded for this range" subtitle="Adjust the date filter above or record sales in Daily Stock & Revenue." />
+            ) : (
             <table className="min-w-full text-sm">
               <thead>
                 <tr className="border-b">
@@ -380,10 +404,14 @@ const Reports = () => {
                 ))}
               </tbody>
             </table>
+            )}
           </div>
 
           <div className="bg-white p-4 rounded shadow">
             <h3 className="font-semibold mb-2">Detail by Product & Size</h3>
+            {dailyStockHistory.length === 0 ? (
+              <EmptyState icon="📦" title="No detail rows for this range" subtitle="Adjust the date filter above or record sales in Daily Stock & Revenue." />
+            ) : (
             <table className="min-w-full text-sm">
               <thead>
                 <tr className="border-b">
@@ -418,6 +446,7 @@ const Reports = () => {
                 ))}
               </tbody>
             </table>
+            )}
           </div>
         </div>
       )}
