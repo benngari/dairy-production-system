@@ -3,20 +3,26 @@ import api from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import toast from 'react-hot-toast';
 import EmptyState from '../components/EmptyState';
+import TableSkeleton from '../components/TableSkeleton';
 
 const Reports = () => {
   const [tab, setTab] = useState('history');
   const [history, setHistory] = useState([]);
+  const [historyLoading, setHistoryLoading] = useState(true);
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
 
   const [period, setPeriod] = useState('daily');
   const [summary, setSummary] = useState([]);
+  const [summaryLoading, setSummaryLoading] = useState(false);
 
   const [ingredientUsage, setIngredientUsage] = useState([]);
+  const [ingredientsLoading, setIngredientsLoading] = useState(false);
   const [consumption, setConsumption] = useState({ ingredients: [], packaging: [] });
+  const [consumptionLoading, setConsumptionLoading] = useState(false);
   const [dailyStockHistory, setDailyStockHistory] = useState([]);
   const [dailyStockSummary, setDailyStockSummary] = useState([]);
+  const [dailyStockLoading, setDailyStockLoading] = useState(false);
 
   const { user } = useAuth();
 
@@ -31,7 +37,8 @@ const Reports = () => {
     if (tab === 'daily-stock') fetchDailyStockData();
   }, [tab, period]);
 
-  const fetchHistory = async () => {
+    const fetchHistory = async () => {
+    setHistoryLoading(true);
     try {
       const params = new URLSearchParams();
       if (startDate) params.append('startDate', startDate);
@@ -40,6 +47,8 @@ const Reports = () => {
       setHistory(res.data || []);
     } catch (err) {
       setHistory([]);
+    } finally {
+      setHistoryLoading(false);
     }
   };
 
@@ -69,34 +78,44 @@ const Reports = () => {
     }
   };
 
-  const fetchSummary = async () => {
+    const fetchSummary = async () => {
+    setSummaryLoading(true);
     try {
       const res = await api.get(`/reports/summary?period=${period}`);
       setSummary(res.data || []);
     } catch (err) {
       setSummary([]);
+    } finally {
+      setSummaryLoading(false);
     }
   };
 
-  const fetchIngredientUsage = async () => {
+    const fetchIngredientUsage = async () => {
+    setIngredientsLoading(true);
     try {
       const res = await api.get('/reports/ingredient-usage');
       setIngredientUsage(res.data || []);
     } catch (err) {
       setIngredientUsage([]);
+    } finally {
+      setIngredientsLoading(false);
     }
   };
 
-  const fetchConsumption = async () => {
+    const fetchConsumption = async () => {
+    setConsumptionLoading(true);
     try {
       const res = await api.get('/reports/inventory-consumption');
       setConsumption(res.data || { ingredients: [], packaging: [] });
     } catch (err) {
       setConsumption({ ingredients: [], packaging: [] });
+    } finally {
+      setConsumptionLoading(false);
     }
   };
 
-  const fetchDailyStockData = async () => {
+    const fetchDailyStockData = async () => {
+    setDailyStockLoading(true);
     try {
       const params = new URLSearchParams();
       if (startDate) params.append('startDate', startDate);
@@ -110,6 +129,8 @@ const Reports = () => {
     } catch (err) {
       setDailyStockHistory([]);
       setDailyStockSummary([]);
+    } finally {
+      setDailyStockLoading(false);
     }
   };
 
@@ -204,7 +225,9 @@ const Reports = () => {
             <ExportButtons />
           </div>
 
-          {history.length === 0 ? (
+                    {historyLoading ? (
+            <TableSkeleton rows={6} cols={9} />
+          ) : history.length === 0 ? (
             <EmptyState icon="📋" title="No batches recorded yet" subtitle="Batches you record in Production Calculator will show up here." />
           ) : (
           <table className="min-w-full bg-white shadow rounded">
@@ -269,7 +292,9 @@ const Reports = () => {
             </div>
             <ExportButtons />
           </div>
-          {summary.length === 0 ? (
+                    {summaryLoading ? (
+            <TableSkeleton rows={5} cols={7} />
+          ) : summary.length === 0 ? (
             <EmptyState icon="📊" title="No summary data yet" subtitle="Once batches are recorded, this view rolls them up by day, week, or month." />
           ) : (
           <table className="min-w-full bg-white shadow rounded">
@@ -307,7 +332,9 @@ const Reports = () => {
           <div className="mb-4 flex justify-end">
             <ExportButtons />
           </div>
-          {ingredientUsage.length === 0 ? (
+                    {ingredientsLoading ? (
+            <TableSkeleton rows={5} cols={3} />
+          ) : ingredientUsage.length === 0 ? (
             <EmptyState icon="🧪" title="No ingredient usage yet" subtitle="Ingredient consumption from recorded batches will appear here." />
           ) : (
           <table className="min-w-full bg-white shadow rounded">
@@ -338,9 +365,11 @@ const Reports = () => {
             <ExportButtons />
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="bg-white p-4 rounded shadow">
+                        <div className="bg-white p-4 rounded shadow">
               <h3 className="font-semibold mb-2">Ingredients Consumed</h3>
-              {(consumption.ingredients || []).length === 0 ? (
+              {consumptionLoading ? (
+                <TableSkeleton rows={4} cols={1} />
+              ) : (consumption.ingredients || []).length === 0 ? (
                 <EmptyState icon="🧪" title="Nothing consumed yet" />
               ) : (
                 <ul className="text-sm space-y-1">
@@ -352,7 +381,9 @@ const Reports = () => {
             </div>
             <div className="bg-white p-4 rounded shadow">
               <h3 className="font-semibold mb-2">Bottles Consumed</h3>
-              {(consumption.packaging || []).length === 0 ? (
+              {consumptionLoading ? (
+                <TableSkeleton rows={4} cols={1} />
+              ) : (consumption.packaging || []).length === 0 ? (
                 <EmptyState icon="🍼" title="No bottles used yet" />
               ) : (
                 <ul className="text-sm space-y-1">
@@ -383,7 +414,9 @@ const Reports = () => {
 
           <div className="bg-white p-4 rounded shadow">
             <h3 className="font-semibold mb-2">Daily Totals</h3>
-            {dailyStockSummary.length === 0 ? (
+                        {dailyStockLoading ? (
+              <TableSkeleton rows={5} cols={3} />
+            ) : dailyStockSummary.length === 0 ? (
               <EmptyState icon="📅" title="No sales recorded for this range" subtitle="Adjust the date filter above or record sales in Daily Stock & Revenue." />
             ) : (
             <table className="min-w-full text-sm">
@@ -409,7 +442,9 @@ const Reports = () => {
 
           <div className="bg-white p-4 rounded shadow">
             <h3 className="font-semibold mb-2">Detail by Product & Size</h3>
-            {dailyStockHistory.length === 0 ? (
+                        {dailyStockLoading ? (
+              <TableSkeleton rows={6} cols={8} />
+            ) : dailyStockHistory.length === 0 ? (
               <EmptyState icon="📦" title="No detail rows for this range" subtitle="Adjust the date filter above or record sales in Daily Stock & Revenue." />
             ) : (
             <table className="min-w-full text-sm">

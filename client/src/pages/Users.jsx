@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import api from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import toast from 'react-hot-toast';
+import TableSkeleton from '../components/TableSkeleton';
 
 const ROLES = ['Administrator', 'Manager', 'Production Operator', 'Store Keeper'];
 
@@ -78,7 +79,12 @@ const Users = () => {
       )
     : users;
 
-  if (loading) return <div>Loading users...</div>;
+    if (loading) return (
+    <div>
+      <h1 className="text-2xl font-bold mb-4">User Management</h1>
+      <TableSkeleton rows={6} cols={8} />
+    </div>
+  );
 
   return (
     <div>
