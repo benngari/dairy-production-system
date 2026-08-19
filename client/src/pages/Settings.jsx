@@ -13,6 +13,8 @@ const Settings = () => {
   // Administrator add a new size (e.g. 1.5L) directly — it'll then appear
   // here, in Packaging, and in Production Calculator with no code change.
   const [bottleSizes, setBottleSizes] = useState([]);
+  const [inactiveSizes, setInactiveSizes] = useState([]);
+  const [showInactive, setShowInactive] = useState(false);
   const [newSize, setNewSize] = useState({ label: '', litres: '' });
   const [addingSize, setAddingSize] = useState(false);
 
@@ -24,6 +26,20 @@ const Settings = () => {
   const fetchBottleSizes = async () => {
     const res = await api.get('/bottle-sizes');
     setBottleSizes(res.data);
+    // ?all=true returns every size regardless of isActive; deactivated ones
+    // otherwise have no way to be found again in the UI.
+    const allRes = await api.get('/bottle-sizes?all=true');
+    setInactiveSizes(allRes.data.filter(s => !s.isActive));
+  };
+
+  const handleReactivateBottleSize = async (size) => {
+    try {
+      await api.put(`/bottle-sizes/${size._id}`, { isActive: true });
+      toast.success(`${size.label} reactivated`);
+      fetchBottleSizes();
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Error reactivating bottle size');
+    }
   };
 
   const handleChange = (e) => {
@@ -154,6 +170,35 @@ const Settings = () => {
             Add
           </button>
         </form>
+
+        {inactiveSizes.length > 0 && (
+          <div className="mt-3">
+            <button
+              type="button"
+              onClick={() => setShowInactive(!showInactive)}
+              className="text-xs text-blue-600 underline"
+            >
+              {showInactive ? 'Hide' : 'Show'} deactivated sizes ({inactiveSizes.length})
+            </button>
+            {showInactive && (
+              <div className="flex flex-wrap gap-2 mt-2">
+                {inactiveSizes.map(size => (
+                  <span key={size._id} className="inline-flex items-center gap-1 bg-gray-100 text-gray-500 border rounded px-2 py-1 text-sm">
+                    {size.label} <span className="text-gray-400">({size.litres}L)</span>
+                    <button
+                      type="button"
+                      onClick={() => handleReactivateBottleSize(size)}
+                      className="text-green-600 hover:text-green-800 ml-1 font-medium"
+                      title="Reactivate this size"
+                    >
+                      ↺ Restore
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       <form onSubmit={handleSubmit} className="bg-white p-4 rounded shadow max-w-lg space-y-4">
