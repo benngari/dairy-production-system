@@ -133,7 +133,7 @@ const Settings = () => {
       <div className="bg-white p-4 rounded shadow max-w-lg mb-6">
         <h3 className="font-semibold mb-2">Bottle Sizes</h3>
         <p className="text-xs text-gray-500 mb-3">
-          Add a new bottle size here and it becomes available across Packaging, Production Calculator, and pricing below — no developer change needed.
+          Add a new bottle size here and it becomes available across Packaging, Production Calculator, and pricing below - no developer change needed.
         </p>
         <div className="flex flex-wrap gap-2 mb-3">
           {bottleSizes.map(size => (
