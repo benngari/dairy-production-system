@@ -41,7 +41,7 @@ const Dashboard = () => {
     <div className="space-y-6">
       <h1 className="page-title">Dashboard</h1>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-5 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-5 gap-4">
         <StatCard label="Today's Productions" value={data.today.productions || 0} />
         <StatCard label="Milk Used Today" value={`${(data.today.milkUsed || 0).toFixed(2)} L`} />
         <StatCard label="Output Today" value={`${(data.today.output || 0).toFixed(2)}`} />

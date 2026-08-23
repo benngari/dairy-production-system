@@ -207,38 +207,55 @@ exports.createProduction = async (req, res) => {
         { fragment: 'pectin', qty: breakdown.pectinGrams },
         { fragment: 'culture', qty: breakdown.cultureSachets }
       ];
-      const ingredientsUsed = [];
+
+      // Stock-sufficiency pre-check across every ingredient deduction (base
+      // ingredients + flavours + colours) before touching any document.
+      // Previously each deduction ran unconditionally (ing.stock -= amount)
+      // with no floor check at all, unlike the bottle/packaging deduction
+      // below which already validates sufficiency — that gap is what let
+      // ingredients like Lutein go negative. Checking everything up front,
+      // before any save, also avoids leaving a partial deduction committed
+      // if a later ingredient in the same batch turns out to be short.
+      const plannedDeductions = [];
       for (const d of baseDeductions) {
         if (!d.qty) continue;
         const ing = await Ingredient.findOne({ name: new RegExp(d.fragment, 'i') });
         if (ing) {
-          ing.stock -= d.qty;
-          ing.transactions.push({ type: 'usage', quantity: -d.qty, note: `${productType} batch usage` });
-          await ing.save();
-          ingredientsUsed.push({ ingredientId: ing._id, name: ing.name, quantity: d.qty, unit: ing.unit });
+          if (ing.stock < d.qty) {
+            return res.status(400).json({ message: `Insufficient stock for ${ing.name}: need ${d.qty.toFixed(2)} ${ing.unit}, have ${ing.stock} ${ing.unit}` });
+          }
+          plannedDeductions.push({ ing, qty: d.qty, note: `${productType} batch usage` });
         }
       }
-
       for (const f of breakdown.flavourUsage) {
         if (!f.ml) continue;
         const ing = await Ingredient.findOne({ name: new RegExp(`${f.name} Flavour`, 'i') });
         if (ing) {
-          ing.stock -= f.ml;
-          ing.transactions.push({ type: 'usage', quantity: -f.ml, note: `${productType} batch usage (${f.name} flavour)` });
-          await ing.save();
-          ingredientsUsed.push({ ingredientId: ing._id, name: ing.name, quantity: f.ml, unit: ing.unit });
+          if (ing.stock < f.ml) {
+            return res.status(400).json({ message: `Insufficient stock for ${ing.name}: need ${f.ml.toFixed(2)} ${ing.unit}, have ${ing.stock} ${ing.unit}` });
+          }
+          plannedDeductions.push({ ing, qty: f.ml, note: `${productType} batch usage (${f.name} flavour)` });
         }
       }
       for (const c of breakdown.colourUsage) {
         if (!c.ml) continue;
         const ing = await Ingredient.findOne({ name: new RegExp(c.name, 'i') });
         if (ing) {
-          ing.stock -= c.ml;
-          ing.transactions.push({ type: 'usage', quantity: -c.ml, note: `${productType} batch usage (${c.name})` });
-          await ing.save();
-          ingredientsUsed.push({ ingredientId: ing._id, name: ing.name, quantity: c.ml, unit: ing.unit });
+          if (ing.stock < c.ml) {
+            return res.status(400).json({ message: `Insufficient stock for ${ing.name}: need ${c.ml.toFixed(2)} ${ing.unit}, have ${ing.stock} ${ing.unit}` });
+          }
+          plannedDeductions.push({ ing, qty: c.ml, note: `${productType} batch usage (${c.name})` });
         }
       }
+
+      const ingredientsUsed = [];
+      for (const { ing, qty, note } of plannedDeductions) {
+        ing.stock -= qty;
+        ing.transactions.push({ type: 'usage', quantity: -qty, note });
+        await ing.save();
+        ingredientsUsed.push({ ingredientId: ing._id, name: ing.name, quantity: qty, unit: ing.unit });
+      }
+
 
       // Price table lookup generalized by lowercasing productType instead of
       // a hardcoded ternary — now scales to any product in PRODUCT_TYPES as
