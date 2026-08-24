@@ -5,6 +5,7 @@ const Ingredient = require('../models/Ingredient');
 const Packaging = require('../models/Packaging');
 const ProductionHistory = require('../models/ProductionHistory');
 const Settings = require('../models/Settings');
+const BottleSize = require('../models/BottleSize');
 const {
   LABOUR_PER_BATCH,
   MILK_COST_PER_LITRE,
@@ -19,9 +20,16 @@ const {
   FLAVOUR_ML_PER_15L,
   COLOUR_ML_PER_15L,
   FLAVOUR_COLOUR_MAP,
-  BOTTLE_LITRES,
   PRODUCT_TYPES
 } = require('../config/productionConstants');
+
+// Bottle litres-per-size now lives in the BottleSize collection (Settings >
+// Bottle Sizes), not a hardcoded constant — so a new size added there works
+// here immediately without a code change.
+async function getBottleLitresMap() {
+  const sizes = await BottleSize.find({ isActive: true });
+  return Object.fromEntries(sizes.map(s => [s.label, s.litres]));
+}
 
 async function findIngredientCost(nameFragment) {
   if (!nameFragment) return 0;
@@ -261,6 +269,7 @@ exports.createProduction = async (req, res) => {
       // a hardcoded ternary — now scales to any product in PRODUCT_TYPES as
       // long as its Settings.sellingPrices key matches (yoghurt/mala/kefir).
       const priceTable = settings.sellingPrices?.[productType.toLowerCase()];
+      const bottleLitresMap = await getBottleLitresMap();
       let litresPackaged = 0;
       let totalRevenue = 0;
       let needsPricing = false;
@@ -268,7 +277,7 @@ exports.createProduction = async (req, res) => {
 
       for (const p of packaging) {
         if (!p.bottles) continue;
-        const litresPerBottle = BOTTLE_LITRES[p.size];
+        const litresPerBottle = bottleLitresMap[p.size];
         if (!litresPerBottle) {
           return res.status(400).json({ message: `Unsupported bottle size: ${p.size}` });
         }
