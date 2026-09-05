@@ -23,12 +23,24 @@ export const AuthProvider = ({ children }) => {
     }
   }, []);
 
-  const login = async (email, password) => {
+    const login = async (email, password) => {
     try {
       const res = await api.post('/auth/login', { email, password });
       localStorage.setItem('token', res.data.token);
       setUser(res.data.user);
-      toast.success('Logged in');
+
+      // Time-of-day greeting toast, shown on every login. Falls back to
+      // "Hello" outside typical morning/afternoon/evening hours (e.g. very
+      // late night) since "Good night" reads oddly as a login greeting.
+      const hour = new Date().getHours();
+      const timeGreeting =
+        hour < 12 ? 'Good morning' :
+        hour < 17 ? 'Good afternoon' :
+        hour < 21 ? 'Good evening' :
+        'Hello';
+      const firstName = res.data.user?.name?.split(' ')[0] || '';
+      toast.success(`${timeGreeting}${firstName ? ', ' + firstName : ''}!`);
+
       return true;
     } catch (err) {
       toast.error(err.response?.data?.message || 'Login failed');
