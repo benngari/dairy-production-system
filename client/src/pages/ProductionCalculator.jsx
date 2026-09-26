@@ -28,6 +28,7 @@ const ProductionCalculator = () => {
     BOTTLE_SIZES.reduce((acc, s) => ({ ...acc, [s]: '' }), {})
   );
   const [notes, setNotes] = useState('');
+  const [batchDate, setBatchDate] = useState(() => new Date().toISOString().split('T')[0]);
   const [result, setResult] = useState(null);
 
   // --- Legacy recipe state ---
@@ -97,13 +98,15 @@ const ProductionCalculator = () => {
         flavours: productType === 'Yoghurt' ? flavours : [],
         colours: productType === 'Yoghurt' ? colours : [],
         packaging: packagingPayload,
-        notes
+        notes,
+        date: batchDate
       });
       setResult(res.data);
       toast.success('Batch recorded');
       setBreakdown(null);
       setPackaging(BOTTLE_SIZES.reduce((acc, s) => ({ ...acc, [s]: '' }), {}));
       setNotes('');
+      setBatchDate(new Date().toISOString().split('T')[0]);
     } catch (err) {
       toast.error(err.response?.data?.message || 'Error recording batch');
     }
@@ -288,6 +291,18 @@ const ProductionCalculator = () => {
                   Remaining product: {remainingLitres.toFixed(2)} L
                   {remainingLitres < 0 && ' (exceeds milk produced!)'}
                 </p>
+              </div>
+
+              <div className="mt-2">
+                <label className="block text-xs text-gray-500">Batch Date</label>
+                <input
+                  type="date"
+                  value={batchDate}
+                  max={new Date().toISOString().split('T')[0]}
+                  onChange={(e) => setBatchDate(e.target.value)}
+                  className="border p-2 rounded"
+                />
+                <p className="text-xs text-gray-500 mt-1">Forgot to log a batch on the day it happened? Set the actual date here.</p>
               </div>
 
               <textarea
