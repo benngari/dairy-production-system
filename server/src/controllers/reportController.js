@@ -1,3 +1,4 @@
+const jwt = require('jsonwebtoken');
 const ProductionHistory = require('../models/ProductionHistory');
 const Production = require('../models/Production');
 const Ingredient = require('../models/Ingredient');
@@ -96,7 +97,8 @@ exports.getInventoryConsumption = async (req, res) => {
 
 // -------------------- Shared data fetchers for export --------------------
 // Each returns { title, columns: [{header,key,width}], rows: [plain objects] }
-// so exportPDF/exportExcel can stay generic across every report type.
+// so exportPDF/exportExcel/getSharedReport can stay generic across every
+// report type.
 
 async function getExportDataset(type, query) {
   const { startDate, endDate, period } = query;
@@ -235,31 +237,51 @@ async function getExportDataset(type, query) {
   };
 }
 
+// -------------------- Shared renderers (PDF / Excel) --------------------
+// Extracted so the logged-in export buttons (exportPDF/exportExcel) and the
+// public WhatsApp share link (getSharedReport) build the exact same file
+// from the exact same code — a fix to one always applies to the other.
+
+function renderPDF(res, type, title, columns, rows) {
+  const doc = new PDFDocument({ margin: 30 });
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Disposition', `attachment; filename=${type}_report.pdf`);
+  doc.pipe(res);
+
+  doc.fontSize(18).text(title, { align: 'center' });
+  doc.moveDown();
+
+  doc.fontSize(9);
+  rows.forEach(row => {
+    const line = columns.map(c => `${c.header}: ${row[c.key] ?? '-'}`).join('  |  ');
+    doc.text(line);
+    doc.moveDown(0.3);
+  });
+
+  if (rows.length === 0) {
+    doc.fontSize(11).text('No data available for this report.', { align: 'center' });
+  }
+
+  doc.end();
+}
+
+async function renderExcel(res, type, title, columns, rows) {
+  const workbook = new ExcelJS.Workbook();
+  const worksheet = workbook.addWorksheet(title.slice(0, 31)); // Excel sheet name limit
+  worksheet.columns = columns;
+  rows.forEach(row => worksheet.addRow(row));
+
+  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  res.setHeader('Content-Disposition', `attachment; filename=${type}_report.xlsx`);
+  await workbook.xlsx.write(res);
+  res.end();
+}
+
 exports.exportPDF = async (req, res) => {
   try {
     const type = req.query.type || 'production-history';
     const { title, columns, rows } = await getExportDataset(type, req.query);
-
-    const doc = new PDFDocument({ margin: 30 });
-    res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `attachment; filename=${type}_report.pdf`);
-    doc.pipe(res);
-
-    doc.fontSize(18).text(title, { align: 'center' });
-    doc.moveDown();
-
-    doc.fontSize(9);
-    rows.forEach(row => {
-      const line = columns.map(c => `${c.header}: ${row[c.key] ?? '-'}`).join('  |  ');
-      doc.text(line);
-      doc.moveDown(0.3);
-    });
-
-    if (rows.length === 0) {
-      doc.fontSize(11).text('No data available for this report.', { align: 'center' });
-    }
-
-    doc.end();
+    renderPDF(res, type, title, columns, rows);
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
@@ -269,17 +291,57 @@ exports.exportExcel = async (req, res) => {
   try {
     const type = req.query.type || 'production-history';
     const { title, columns, rows } = await getExportDataset(type, req.query);
-
-    const workbook = new ExcelJS.Workbook();
-    const worksheet = workbook.addWorksheet(title.slice(0, 31)); // Excel sheet name limit
-    worksheet.columns = columns;
-    rows.forEach(row => worksheet.addRow(row));
-
-    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-    res.setHeader('Content-Disposition', `attachment; filename=${type}_report.xlsx`);
-    await workbook.xlsx.write(res);
-    res.end();
+    await renderExcel(res, type, title, columns, rows);
   } catch (error) {
     res.status(500).json({ message: error.message });
+  }
+};
+
+// -------------------- WhatsApp share link --------------------
+// POST /api/reports/share-link  { type, format: 'pdf'|'excel', startDate?, endDate?, period? }
+// Returns a signed, 48h-expiring public URL that regenerates the report
+// fresh every time it's opened — nothing is written to disk, so the link
+// survives Render's free-tier filesystem resets between deploys/restarts
+// (a real constraint this app already has to work around elsewhere).
+exports.createShareLink = async (req, res) => {
+  try {
+    const { type, format, startDate, endDate, period } = req.body;
+    if (!['pdf', 'excel'].includes(format)) {
+      return res.status(400).json({ message: 'format must be "pdf" or "excel"' });
+    }
+    const token = jwt.sign(
+      { type: type || 'production-history', format, startDate, endDate, period },
+      process.env.JWT_SECRET,
+      { expiresIn: '48h' }
+    );
+    const baseUrl = `${req.protocol}://${req.get('host')}`;
+    res.json({ url: `${baseUrl}/api/reports/shared/${token}` });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
+// GET /api/reports/shared/:token — PUBLIC, no auth (see routes file). The
+// signed token itself is the access control: it encodes exactly which
+// report to build and expires on its own after 48h, so this route can
+// safely sit outside the `protect` middleware without exposing anything
+// the token doesn't already explicitly allow.
+exports.getSharedReport = async (req, res) => {
+  try {
+    const payload = jwt.verify(req.params.token, process.env.JWT_SECRET);
+    const { type, format, startDate, endDate, period } = payload;
+    const resolvedType = type || 'production-history';
+    const { title, columns, rows } = await getExportDataset(resolvedType, { startDate, endDate, period });
+
+    if (format === 'excel') {
+      await renderExcel(res, resolvedType, title, columns, rows);
+    } else {
+      renderPDF(res, resolvedType, title, columns, rows);
+    }
+  } catch (error) {
+    // Covers both a tampered/invalid signature and a naturally expired
+    // token (jwt.verify throws after 48h) — same generic message either
+    // way, so we don't leak which case it is to whoever opens a dead link.
+    res.status(400).json({ message: 'This share link is invalid or has expired.' });
   }
 };

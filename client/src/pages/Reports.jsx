@@ -24,6 +24,13 @@ const Reports = () => {
   const [dailyStockSummary, setDailyStockSummary] = useState([]);
   const [dailyStockLoading, setDailyStockLoading] = useState(false);
 
+  // --- WhatsApp share state (shared across tabs — only one tab is ever
+  // visible at a time, same pattern as the rest of this component) ---
+  const [waOpen, setWaOpen] = useState(false);
+  const [waPhone, setWaPhone] = useState('');
+  const [waFormat, setWaFormat] = useState('pdf');
+  const [waSending, setWaSending] = useState(false);
+
   const { user } = useAuth();
 
   useEffect(() => {
@@ -37,7 +44,7 @@ const Reports = () => {
     if (tab === 'daily-stock') fetchDailyStockData();
   }, [tab, period]);
 
-    const fetchHistory = async () => {
+  const fetchHistory = async () => {
     setHistoryLoading(true);
     try {
       const params = new URLSearchParams();
@@ -78,7 +85,7 @@ const Reports = () => {
     }
   };
 
-    const fetchSummary = async () => {
+  const fetchSummary = async () => {
     setSummaryLoading(true);
     try {
       const res = await api.get(`/reports/summary?period=${period}`);
@@ -90,7 +97,7 @@ const Reports = () => {
     }
   };
 
-    const fetchIngredientUsage = async () => {
+  const fetchIngredientUsage = async () => {
     setIngredientsLoading(true);
     try {
       const res = await api.get('/reports/ingredient-usage');
@@ -102,7 +109,7 @@ const Reports = () => {
     }
   };
 
-    const fetchConsumption = async () => {
+  const fetchConsumption = async () => {
     setConsumptionLoading(true);
     try {
       const res = await api.get('/reports/inventory-consumption');
@@ -114,7 +121,7 @@ const Reports = () => {
     }
   };
 
-    const fetchDailyStockData = async () => {
+  const fetchDailyStockData = async () => {
     setDailyStockLoading(true);
     try {
       const params = new URLSearchParams();
@@ -179,10 +186,69 @@ const Reports = () => {
     }
   };
 
+  // Generates a signed, 48h share link on the backend, then opens WhatsApp
+  // (wa.me) pre-filled with a message containing that link. The user still
+  // has to tap Send inside WhatsApp themselves — there's no way to send a
+  // file automatically to an arbitrary number without WhatsApp's paid
+  // Business API, which this app doesn't integrate with.
+  const handleSendWhatsApp = async () => {
+    const digits = waPhone.replace(/\D/g, '');
+    if (digits.length < 10) {
+      toast.error('Enter a valid phone number with country code (e.g. 2547XXXXXXXX)');
+      return;
+    }
+    setWaSending(true);
+    try {
+      const params = buildExportParams();
+      const res = await api.post('/reports/share-link', {
+        type: params.get('type'),
+        format: waFormat,
+        startDate: params.get('startDate') || undefined,
+        endDate: params.get('endDate') || undefined,
+        period: params.get('period') || undefined
+      });
+      const reportLabel = params.get('type').replace(/-/g, ' ');
+      const message = `Here's the ${reportLabel} report: ${res.data.url}\n\n(Link expires in 48 hours)`;
+      const waLink = `https://wa.me/${digits}?text=${encodeURIComponent(message)}`;
+      window.open(waLink, '_blank');
+      setWaOpen(false);
+      setWaPhone('');
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Error creating share link');
+    } finally {
+      setWaSending(false);
+    }
+  };
+
   const ExportButtons = () => (
-    <div className="flex space-x-2">
+    <div className="flex flex-wrap items-start gap-2">
       <button onClick={handleExportPDF} className="bg-red-600 text-white px-4 py-2 rounded">Export PDF</button>
       <button onClick={handleExportExcel} className="bg-green-600 text-white px-4 py-2 rounded">Export Excel</button>
+      <button onClick={() => setWaOpen(!waOpen)} className="bg-emerald-600 text-white px-4 py-2 rounded">
+        Send via WhatsApp
+      </button>
+      {waOpen && (
+        <div className="flex flex-wrap items-center gap-2 bg-white border rounded p-2 w-full">
+          <input
+            type="tel"
+            placeholder="e.g. 2547XXXXXXXX"
+            value={waPhone}
+            onChange={(e) => setWaPhone(e.target.value)}
+            className="border p-2 rounded flex-1 min-w-[180px]"
+          />
+          <select value={waFormat} onChange={(e) => setWaFormat(e.target.value)} className="border p-2 rounded">
+            <option value="pdf">PDF</option>
+            <option value="excel">Excel</option>
+          </select>
+          <button
+            onClick={handleSendWhatsApp}
+            disabled={waSending}
+            className="bg-emerald-600 text-white px-4 py-2 rounded disabled:opacity-50"
+          >
+            {waSending ? 'Preparing...' : 'Generate & Open WhatsApp'}
+          </button>
+        </div>
+      )}
     </div>
   );
 
@@ -225,7 +291,7 @@ const Reports = () => {
             <ExportButtons />
           </div>
 
-                    {historyLoading ? (
+          {historyLoading ? (
             <TableSkeleton rows={6} cols={9} />
           ) : history.length === 0 ? (
             <EmptyState icon="📋" title="No batches recorded yet" subtitle="Batches you record in Production Calculator will show up here." />
@@ -292,7 +358,7 @@ const Reports = () => {
             </div>
             <ExportButtons />
           </div>
-                    {summaryLoading ? (
+          {summaryLoading ? (
             <TableSkeleton rows={5} cols={7} />
           ) : summary.length === 0 ? (
             <EmptyState icon="📊" title="No summary data yet" subtitle="Once batches are recorded, this view rolls them up by day, week, or month." />
@@ -332,7 +398,7 @@ const Reports = () => {
           <div className="mb-4 flex justify-end">
             <ExportButtons />
           </div>
-                    {ingredientsLoading ? (
+          {ingredientsLoading ? (
             <TableSkeleton rows={5} cols={3} />
           ) : ingredientUsage.length === 0 ? (
             <EmptyState icon="🧪" title="No ingredient usage yet" subtitle="Ingredient consumption from recorded batches will appear here." />
@@ -365,7 +431,7 @@ const Reports = () => {
             <ExportButtons />
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                        <div className="bg-white p-4 rounded shadow">
+            <div className="bg-white p-4 rounded shadow">
               <h3 className="font-semibold mb-2">Ingredients Consumed</h3>
               {consumptionLoading ? (
                 <TableSkeleton rows={4} cols={1} />
@@ -414,7 +480,7 @@ const Reports = () => {
 
           <div className="bg-white p-4 rounded shadow">
             <h3 className="font-semibold mb-2">Daily Totals</h3>
-                        {dailyStockLoading ? (
+            {dailyStockLoading ? (
               <TableSkeleton rows={5} cols={3} />
             ) : dailyStockSummary.length === 0 ? (
               <EmptyState icon="📅" title="No sales recorded for this range" subtitle="Adjust the date filter above or record sales in Daily Stock & Revenue." />
@@ -442,7 +508,7 @@ const Reports = () => {
 
           <div className="bg-white p-4 rounded shadow">
             <h3 className="font-semibold mb-2">Detail by Product & Size</h3>
-                        {dailyStockLoading ? (
+            {dailyStockLoading ? (
               <TableSkeleton rows={6} cols={8} />
             ) : dailyStockHistory.length === 0 ? (
               <EmptyState icon="📦" title="No detail rows for this range" subtitle="Adjust the date filter above or record sales in Daily Stock & Revenue." />
