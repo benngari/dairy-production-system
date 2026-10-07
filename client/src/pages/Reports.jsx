@@ -5,6 +5,49 @@ import toast from 'react-hot-toast';
 import EmptyState from '../components/EmptyState';
 import TableSkeleton from '../components/TableSkeleton';
 
+// Defined OUTSIDE Reports (not inside its render body) so it's a stable
+// component reference across renders. When a component is declared inside
+// another component's function body, React treats it as a brand-new
+// component type on every re-render of the parent — which unmounts and
+// remounts it, including any inputs inside it. That's what was causing the
+// WhatsApp phone number field to lose focus after every keystroke: typing
+// a digit updated state in Reports, Reports re-rendered, which recreated
+// ExportButtons from scratch each time.
+const ExportButtons = ({
+  onExportPDF, onExportExcel,
+  waOpen, setWaOpen, waPhone, setWaPhone, waFormat, setWaFormat, waSending, onSendWhatsApp
+}) => (
+  <div className="flex flex-wrap items-start gap-2">
+    <button onClick={onExportPDF} className="bg-red-600 text-white px-4 py-2 rounded">Export PDF</button>
+    <button onClick={onExportExcel} className="bg-green-600 text-white px-4 py-2 rounded">Export Excel</button>
+    <button onClick={() => setWaOpen(!waOpen)} className="bg-emerald-600 text-white px-4 py-2 rounded">
+      Send via WhatsApp
+    </button>
+    {waOpen && (
+      <div className="flex flex-wrap items-center gap-2 bg-white border rounded p-2 w-full">
+        <input
+          type="tel"
+          placeholder="e.g. 2547XXXXXXXX"
+          value={waPhone}
+          onChange={(e) => setWaPhone(e.target.value)}
+          className="border p-2 rounded flex-1 min-w-[180px]"
+        />
+        <select value={waFormat} onChange={(e) => setWaFormat(e.target.value)} className="border p-2 rounded">
+          <option value="pdf">PDF</option>
+          <option value="excel">Excel</option>
+        </select>
+        <button
+          onClick={onSendWhatsApp}
+          disabled={waSending}
+          className="bg-emerald-600 text-white px-4 py-2 rounded disabled:opacity-50"
+        >
+          {waSending ? 'Preparing...' : 'Generate & Open WhatsApp'}
+        </button>
+      </div>
+    )}
+  </div>
+);
+
 const Reports = () => {
   const [tab, setTab] = useState('history');
   const [history, setHistory] = useState([]);
@@ -220,37 +263,12 @@ const Reports = () => {
     }
   };
 
-  const ExportButtons = () => (
-    <div className="flex flex-wrap items-start gap-2">
-      <button onClick={handleExportPDF} className="bg-red-600 text-white px-4 py-2 rounded">Export PDF</button>
-      <button onClick={handleExportExcel} className="bg-green-600 text-white px-4 py-2 rounded">Export Excel</button>
-      <button onClick={() => setWaOpen(!waOpen)} className="bg-emerald-600 text-white px-4 py-2 rounded">
-        Send via WhatsApp
-      </button>
-      {waOpen && (
-        <div className="flex flex-wrap items-center gap-2 bg-white border rounded p-2 w-full">
-          <input
-            type="tel"
-            placeholder="e.g. 2547XXXXXXXX"
-            value={waPhone}
-            onChange={(e) => setWaPhone(e.target.value)}
-            className="border p-2 rounded flex-1 min-w-[180px]"
-          />
-          <select value={waFormat} onChange={(e) => setWaFormat(e.target.value)} className="border p-2 rounded">
-            <option value="pdf">PDF</option>
-            <option value="excel">Excel</option>
-          </select>
-          <button
-            onClick={handleSendWhatsApp}
-            disabled={waSending}
-            className="bg-emerald-600 text-white px-4 py-2 rounded disabled:opacity-50"
-          >
-            {waSending ? 'Preparing...' : 'Generate & Open WhatsApp'}
-          </button>
-        </div>
-      )}
-    </div>
-  );
+  const exportButtonProps = {
+    onExportPDF: handleExportPDF,
+    onExportExcel: handleExportExcel,
+    waOpen, setWaOpen, waPhone, setWaPhone, waFormat, setWaFormat, waSending,
+    onSendWhatsApp: handleSendWhatsApp
+  };
 
   const tabs = [
     { id: 'history', label: 'Production History' },
@@ -288,7 +306,7 @@ const Reports = () => {
               <input type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} className="border p-2 rounded" />
             </div>
             <button onClick={fetchHistory} className="bg-blue-600 text-white px-4 py-2 rounded">Filter</button>
-            <ExportButtons />
+            <ExportButtons {...exportButtonProps} />
           </div>
 
           {historyLoading ? (
@@ -356,7 +374,7 @@ const Reports = () => {
                 </button>
               ))}
             </div>
-            <ExportButtons />
+            <ExportButtons {...exportButtonProps} />
           </div>
           {summaryLoading ? (
             <TableSkeleton rows={5} cols={7} />
@@ -396,7 +414,7 @@ const Reports = () => {
       {tab === 'ingredients' && (
         <>
           <div className="mb-4 flex justify-end">
-            <ExportButtons />
+            <ExportButtons {...exportButtonProps} />
           </div>
           {ingredientsLoading ? (
             <TableSkeleton rows={5} cols={3} />
@@ -428,7 +446,7 @@ const Reports = () => {
       {tab === 'consumption' && (
         <>
           <div className="mb-4 flex justify-end">
-            <ExportButtons />
+            <ExportButtons {...exportButtonProps} />
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div className="bg-white p-4 rounded shadow">
@@ -475,7 +493,7 @@ const Reports = () => {
               <input type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} className="border p-2 rounded" />
             </div>
             <button onClick={fetchDailyStockData} className="bg-blue-600 text-white px-4 py-2 rounded">Filter</button>
-            <ExportButtons />
+            <ExportButtons {...exportButtonProps} />
           </div>
 
           <div className="bg-white p-4 rounded shadow">
