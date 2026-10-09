@@ -5,46 +5,30 @@ import toast from 'react-hot-toast';
 import EmptyState from '../components/EmptyState';
 import TableSkeleton from '../components/TableSkeleton';
 
-// Defined OUTSIDE Reports (not inside its render body) so it's a stable
-// component reference across renders. When a component is declared inside
-// another component's function body, React treats it as a brand-new
-// component type on every re-render of the parent — which unmounts and
-// remounts it, including any inputs inside it. That's what was causing the
-// WhatsApp phone number field to lose focus after every keystroke: typing
-// a digit updated state in Reports, Reports re-rendered, which recreated
-// ExportButtons from scratch each time.
-const ExportButtons = ({
-  onExportPDF, onExportExcel,
-  waOpen, setWaOpen, waPhone, setWaPhone, waFormat, setWaFormat, waSending, onSendWhatsApp
-}) => (
-  <div className="flex flex-wrap items-start gap-2">
+// Kept OUTSIDE Reports (not inside its render body) so it stays a stable
+// component and never remounts when the parent re-renders.
+const ExportButtons = ({ onExportPDF, onExportExcel, waFormat, setWaFormat, waSending, onSendWhatsApp }) => (
+  <div className="flex flex-wrap items-center gap-2">
     <button onClick={onExportPDF} className="bg-red-600 text-white px-4 py-2 rounded">Export PDF</button>
     <button onClick={onExportExcel} className="bg-green-600 text-white px-4 py-2 rounded">Export Excel</button>
-    <button onClick={() => setWaOpen(!waOpen)} className="bg-emerald-600 text-white px-4 py-2 rounded">
-      Send via WhatsApp
-    </button>
-    {waOpen && (
-      <div className="flex flex-wrap items-center gap-2 bg-white border rounded p-2 w-full">
-        <input
-          type="tel"
-          placeholder="e.g. 2547XXXXXXXX"
-          value={waPhone}
-          onChange={(e) => setWaPhone(e.target.value)}
-          className="border p-2 rounded flex-1 min-w-[180px]"
-        />
-        <select value={waFormat} onChange={(e) => setWaFormat(e.target.value)} className="border p-2 rounded">
-          <option value="pdf">PDF</option>
-          <option value="excel">Excel</option>
-        </select>
-        <button
-          onClick={onSendWhatsApp}
-          disabled={waSending}
-          className="bg-emerald-600 text-white px-4 py-2 rounded disabled:opacity-50"
-        >
-          {waSending ? 'Preparing...' : 'Generate & Open WhatsApp'}
-        </button>
-      </div>
-    )}
+    <div className="flex items-center gap-1">
+      <select
+        value={waFormat}
+        onChange={(e) => setWaFormat(e.target.value)}
+        aria-label="File format to share on WhatsApp"
+        className="border p-2 rounded"
+      >
+        <option value="pdf">PDF</option>
+        <option value="excel">Excel</option>
+      </select>
+      <button
+        onClick={onSendWhatsApp}
+        disabled={waSending}
+        className="bg-emerald-600 text-white px-4 py-2 rounded disabled:opacity-50"
+      >
+        {waSending ? 'Preparing...' : 'Send via WhatsApp'}
+      </button>
+    </div>
   </div>
 );
 
@@ -69,8 +53,6 @@ const Reports = () => {
 
   // --- WhatsApp share state (shared across tabs — only one tab is ever
   // visible at a time, same pattern as the rest of this component) ---
-  const [waOpen, setWaOpen] = useState(false);
-  const [waPhone, setWaPhone] = useState('');
   const [waFormat, setWaFormat] = useState('pdf');
   const [waSending, setWaSending] = useState(false);
 
@@ -229,17 +211,19 @@ const Reports = () => {
     }
   };
 
-  // Generates a signed, 48h share link on the backend, then opens WhatsApp
-  // (wa.me) pre-filled with a message containing that link. The user still
-  // has to tap Send inside WhatsApp themselves — there's no way to send a
-  // file automatically to an arbitrary number without WhatsApp's paid
-  // Business API, which this app doesn't integrate with.
+  // Creates a signed, 48h share link on the backend, then opens WhatsApp with
+  // the message pre-filled and NO recipient — WhatsApp then lets you pick any
+  // chat or group yourself. You still tap Send inside WhatsApp (there is no
+  // way to auto-send a file without WhatsApp's paid Business API).
   const handleSendWhatsApp = async () => {
-    const digits = waPhone.replace(/\D/g, '');
-    if (digits.length < 10) {
-      toast.error('Enter a valid phone number with country code (e.g. 2547XXXXXXXX)');
-      return;
-    }
+    // Open the tab right now, inside the click. Browsers block windows opened
+    // after an await (e.g. while a sleeping server wakes up), so we open it
+    // first and point it at WhatsApp once the link is ready.
+    const waWindow = window.open('', '_blank');
+    try {
+      if (waWindow) waWindow.document.write('Preparing your report for WhatsApp...');
+    } catch (e) { /* cosmetic only */ }
+
     setWaSending(true);
     try {
       const params = buildExportParams();
@@ -252,11 +236,14 @@ const Reports = () => {
       });
       const reportLabel = params.get('type').replace(/-/g, ' ');
       const message = `Here's the ${reportLabel} report: ${res.data.url}\n\n(Link expires in 48 hours)`;
-      const waLink = `https://wa.me/${digits}?text=${encodeURIComponent(message)}`;
-      window.open(waLink, '_blank');
-      setWaOpen(false);
-      setWaPhone('');
+      const waLink = `https://wa.me/?text=${encodeURIComponent(message)}`;
+      if (waWindow) {
+        waWindow.location.href = waLink;
+      } else {
+        window.location.href = waLink; // popup blocked: fall back to this tab
+      }
     } catch (err) {
+      if (waWindow) waWindow.close();
       toast.error(err.response?.data?.message || 'Error creating share link');
     } finally {
       setWaSending(false);
@@ -266,7 +253,7 @@ const Reports = () => {
   const exportButtonProps = {
     onExportPDF: handleExportPDF,
     onExportExcel: handleExportExcel,
-    waOpen, setWaOpen, waPhone, setWaPhone, waFormat, setWaFormat, waSending,
+    waFormat, setWaFormat, waSending,
     onSendWhatsApp: handleSendWhatsApp
   };
 
