@@ -5,9 +5,15 @@ import toast from 'react-hot-toast';
 import EmptyState from '../components/EmptyState';
 import TableSkeleton from '../components/TableSkeleton';
 
+const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
 // Kept OUTSIDE Reports (not inside its render body) so it stays a stable
 // component and never remounts when the parent re-renders.
-const ExportButtons = ({ onExportPDF, onExportExcel, waFormat, setWaFormat, waSending, onSendWhatsApp }) => (
+const ExportButtons = ({
+  onExportPDF, onExportExcel,
+  waFormat, setWaFormat, waSending, onSendWhatsApp,
+  waStatus, onShareNow
+}) => (
   <div className="flex flex-wrap items-center gap-2">
     <button onClick={onExportPDF} className="bg-red-600 text-white px-4 py-2 rounded">Export PDF</button>
     <button onClick={onExportExcel} className="bg-green-600 text-white px-4 py-2 rounded">Export Excel</button>
@@ -29,6 +35,37 @@ const ExportButtons = ({ onExportPDF, onExportExcel, waFormat, setWaFormat, waSe
         {waSending ? 'Preparing...' : 'Send via WhatsApp'}
       </button>
     </div>
+
+    {/* Browser took too long after the tap, so it wants a fresh tap to open
+        the share sheet. The file is already prepared — one more tap. */}
+    {waStatus?.kind === 'ready' && (
+      <div className="w-full flex flex-wrap items-center gap-2 bg-white border rounded p-2 text-sm">
+        <span>Your {waStatus.label} is ready.</span>
+        <button onClick={onShareNow} className="bg-emerald-600 text-white px-3 py-1 rounded">
+          Share now
+        </button>
+      </div>
+    )}
+
+    {/* This browser can't attach files to WhatsApp itself, so the file was
+        saved to the device. The link is a real tap (not a pop-up), so the
+        browser won't block it. */}
+    {waStatus?.kind === 'downloaded' && (
+      <div className="w-full flex flex-wrap items-center gap-2 bg-white border rounded p-2 text-sm">
+        <span>
+          Your {waStatus.label} was saved to this device. Open WhatsApp, choose a chat,
+          then attach the file with the paperclip.
+        </span>
+        <a
+          href={`https://wa.me/?text=${encodeURIComponent(waStatus.label)}`}
+          target="_blank"
+          rel="noreferrer"
+          className="bg-emerald-600 text-white px-3 py-1 rounded"
+        >
+          Open WhatsApp
+        </a>
+      </div>
+    )}
   </div>
 );
 
@@ -55,12 +92,18 @@ const Reports = () => {
   // visible at a time, same pattern as the rest of this component) ---
   const [waFormat, setWaFormat] = useState('pdf');
   const [waSending, setWaSending] = useState(false);
+  const [waStatus, setWaStatus] = useState(null); // null | {kind:'ready',file,label} | {kind:'downloaded',label}
 
   const { user } = useAuth();
 
   useEffect(() => {
     fetchHistory();
   }, []);
+
+  // A prepared file is stale as soon as the report, filters or format change.
+  useEffect(() => {
+    setWaStatus(null);
+  }, [tab, period, startDate, endDate, waFormat]);
 
   useEffect(() => {
     if (tab === 'summary') fetchSummary();
@@ -211,42 +254,83 @@ const Reports = () => {
     }
   };
 
-  // Creates a signed, 48h share link on the backend, then opens WhatsApp with
-  // the message pre-filled and NO recipient — WhatsApp then lets you pick any
-  // chat or group yourself. You still tap Send inside WhatsApp (there is no
-  // way to auto-send a file without WhatsApp's paid Business API).
-  const handleSendWhatsApp = async () => {
-    // Open the tab right now, inside the click. Browsers block windows opened
-    // after an await (e.g. while a sleeping server wakes up), so we open it
-    // first and point it at WhatsApp once the link is ready.
-    const waWindow = window.open('', '_blank');
-    try {
-      if (waWindow) waWindow.document.write('Preparing your report for WhatsApp...');
-    } catch (e) { /* cosmetic only */ }
+  // Builds the real PDF/Excel file using the same authenticated export
+  // endpoints as the Export buttons, as a File object ready to share.
+  const buildReportFile = async () => {
+    const params = buildExportParams();
+    const isExcel = waFormat === 'excel';
+    const res = await api.get(`/reports/export/${isExcel ? 'excel' : 'pdf'}?${params}`, { responseType: 'blob' });
+    const type = params.get('type');
+    const stamp = new Date().toISOString().split('T')[0];
+    const file = new File(
+      [res.data],
+      `${type}_report_${stamp}.${isExcel ? 'xlsx' : 'pdf'}`,
+      { type: isExcel ? XLSX_MIME : 'application/pdf' }
+    );
+    return { file, label: `${type.replace(/-/g, ' ')} report` };
+  };
 
+  const downloadFile = (file) => {
+    const url = window.URL.createObjectURL(file);
+    const link = document.createElement('a');
+    link.href = url;
+    link.setAttribute('download', file.name);
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => window.URL.revokeObjectURL(url), 1000);
+  };
+
+  // Sends the REAL file through the device's share sheet, where WhatsApp
+  // appears as an option; you then pick any chat or group. This is the
+  // browser's Web Share feature — supported on phones and some desktop
+  // browsers. Where it isn't (e.g. Brave on desktop), the file is saved and
+  // you attach it in WhatsApp yourself.
+  const handleSendWhatsApp = async () => {
     setWaSending(true);
+    setWaStatus(null);
     try {
-      const params = buildExportParams();
-      const res = await api.post('/reports/share-link', {
-        type: params.get('type'),
-        format: waFormat,
-        startDate: params.get('startDate') || undefined,
-        endDate: params.get('endDate') || undefined,
-        period: params.get('period') || undefined
-      });
-      const reportLabel = params.get('type').replace(/-/g, ' ');
-      const message = `Here's the ${reportLabel} report: ${res.data.url}\n\n(Link expires in 48 hours)`;
-      const waLink = `https://wa.me/?text=${encodeURIComponent(message)}`;
-      if (waWindow) {
-        waWindow.location.href = waLink;
-      } else {
-        window.location.href = waLink; // popup blocked: fall back to this tab
+      const { file, label } = await buildReportFile();
+
+      const canShareFiles =
+        typeof navigator.canShare === 'function' &&
+        typeof navigator.share === 'function' &&
+        navigator.canShare({ files: [file] });
+
+      if (!canShareFiles) {
+        downloadFile(file);
+        setWaStatus({ kind: 'downloaded', label });
+        return;
+      }
+
+      try {
+        await navigator.share({ files: [file], title: label, text: label });
+      } catch (err) {
+        if (err.name === 'AbortError') return; // you closed the share sheet
+        if (err.name === 'NotAllowedError') {
+          // The server took long enough (e.g. waking up) that the browser
+          // no longer treats this as a direct result of your tap.
+          setWaStatus({ kind: 'ready', file, label });
+          return;
+        }
+        throw err;
       }
     } catch (err) {
-      if (waWindow) waWindow.close();
-      toast.error(err.response?.data?.message || 'Error creating share link');
+      toast.error(err.response?.data?.message || 'Could not prepare the report');
     } finally {
       setWaSending(false);
+    }
+  };
+
+  // Second tap for the "ready" case above — opens the share sheet straight
+  // away with the file that is already prepared.
+  const handleShareNow = async () => {
+    if (waStatus?.kind !== 'ready') return;
+    try {
+      await navigator.share({ files: [waStatus.file], title: waStatus.label, text: waStatus.label });
+      setWaStatus(null);
+    } catch (err) {
+      if (err.name !== 'AbortError') toast.error('Could not open the share sheet');
     }
   };
 
@@ -254,7 +338,9 @@ const Reports = () => {
     onExportPDF: handleExportPDF,
     onExportExcel: handleExportExcel,
     waFormat, setWaFormat, waSending,
-    onSendWhatsApp: handleSendWhatsApp
+    onSendWhatsApp: handleSendWhatsApp,
+    waStatus,
+    onShareNow: handleShareNow
   };
 
   const tabs = [
