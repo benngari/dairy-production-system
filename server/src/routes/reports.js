@@ -20,11 +20,10 @@ router.get('/inventory-consumption', protect, getInventoryConsumption);
 router.get('/export/pdf', protect, authorize('Administrator', 'Manager'), exportPDF);
 router.get('/export/excel', protect, authorize('Administrator', 'Manager'), exportExcel);
 
-// Same roles allowed to export can create a WhatsApp share link.
+// Same roles allowed to export can create a share link.
 router.post('/share-link', protect, authorize('Administrator', 'Manager'), createShareLink);
-// Deliberately NOT behind `protect` — the recipient on WhatsApp isn't
-// logged in. The signed token itself (see getSharedReport) is the access
-// control, not a session.
+// Deliberately NOT behind `protect` — the person opening a WhatsApp link
+// isn't logged in. The signed token itself is the access control.
 router.get('/shared/:token', getSharedReport);
 
 module.exports = router;

@@ -12,7 +12,7 @@ const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.s
 const ExportButtons = ({
   onExportPDF, onExportExcel,
   waFormat, setWaFormat, waSending, onSendWhatsApp,
-  waStatus, onShareNow
+  waStatus, onShareNow, onSaveFile
 }) => (
   <div className="flex flex-wrap items-center gap-2">
     <button onClick={onExportPDF} className="bg-red-600 text-white px-4 py-2 rounded">Export PDF</button>
@@ -47,23 +47,27 @@ const ExportButtons = ({
       </div>
     )}
 
-    {/* This browser can't attach files to WhatsApp itself, so the file was
-        saved to the device. The link is a real tap (not a pop-up), so the
-        browser won't block it. */}
-    {waStatus?.kind === 'downloaded' && (
+    {/* This browser won't attach this kind of file to WhatsApp itself (phones
+        are stricter about spreadsheets than PDFs). Both options below start
+        from a real tap, so the browser never blocks them as pop-ups. */}
+    {waStatus?.kind === 'fallback' && (
       <div className="w-full flex flex-wrap items-center gap-2 bg-white border rounded p-2 text-sm">
         <span>
-          Your {waStatus.label} was saved to this device. Open WhatsApp, choose a chat,
-          then attach the file with the paperclip.
+          This browser can't attach {waStatus.fileKind} files to WhatsApp directly.
         </span>
-        <a
-          href={`https://wa.me/?text=${encodeURIComponent(waStatus.label)}`}
-          target="_blank"
-          rel="noreferrer"
-          className="bg-emerald-600 text-white px-3 py-1 rounded"
-        >
-          Open WhatsApp
-        </a>
+        {waStatus.waLink && (
+          <a
+            href={waStatus.waLink}
+            target="_blank"
+            rel="noreferrer"
+            className="bg-emerald-600 text-white px-3 py-1 rounded"
+          >
+            Send link on WhatsApp
+          </a>
+        )}
+        <button onClick={onSaveFile} className="border px-3 py-1 rounded">
+          Save file
+        </button>
       </div>
     )}
   </div>
@@ -92,7 +96,7 @@ const Reports = () => {
   // visible at a time, same pattern as the rest of this component) ---
   const [waFormat, setWaFormat] = useState('pdf');
   const [waSending, setWaSending] = useState(false);
-  const [waStatus, setWaStatus] = useState(null); // null | {kind:'ready',file,label} | {kind:'downloaded',label}
+  const [waStatus, setWaStatus] = useState(null); // null | {kind:'ready',file,label} | {kind:'fallback',file,label,waLink,fileKind}
 
   const { user } = useAuth();
 
@@ -284,8 +288,9 @@ const Reports = () => {
   // Sends the REAL file through the device's share sheet, where WhatsApp
   // appears as an option; you then pick any chat or group. This is the
   // browser's Web Share feature — supported on phones and some desktop
-  // browsers. Where it isn't (e.g. Brave on desktop), the file is saved and
-  // you attach it in WhatsApp yourself.
+  // browsers. Where the browser refuses the file (e.g. Excel on many
+  // phones, or Brave on desktop), you get a one-tap WhatsApp link plus a
+  // Save file button instead.
   const handleSendWhatsApp = async () => {
     setWaSending(true);
     setWaStatus(null);
@@ -298,8 +303,22 @@ const Reports = () => {
         navigator.canShare({ files: [file] });
 
       if (!canShareFiles) {
-        downloadFile(file);
-        setWaStatus({ kind: 'downloaded', label });
+        // This browser won't attach this file type itself. Also prepare a
+        // download link, so there is a one-tap way to get it into WhatsApp.
+        let waLink = null;
+        try {
+          const params = buildExportParams();
+          const linkRes = await api.post('/reports/share-link', {
+            type: params.get('type'),
+            format: waFormat,
+            startDate: params.get('startDate') || undefined,
+            endDate: params.get('endDate') || undefined,
+            period: params.get('period') || undefined
+          });
+          const message = `Here's the ${label}: ${linkRes.data.url}\n\n(Link expires in 48 hours)`;
+          waLink = `https://wa.me/?text=${encodeURIComponent(message)}`;
+        } catch (e) { /* no link available: "Save file" still works */ }
+        setWaStatus({ kind: 'fallback', label, file, waLink, fileKind: waFormat === 'excel' ? 'Excel' : 'PDF' });
         return;
       }
 
@@ -334,13 +353,19 @@ const Reports = () => {
     }
   };
 
+  // Saves the prepared file to the device (started by a real tap).
+  const handleSaveFile = () => {
+    if (waStatus?.kind === 'fallback') downloadFile(waStatus.file);
+  };
+
   const exportButtonProps = {
     onExportPDF: handleExportPDF,
     onExportExcel: handleExportExcel,
     waFormat, setWaFormat, waSending,
     onSendWhatsApp: handleSendWhatsApp,
     waStatus,
-    onShareNow: handleShareNow
+    onShareNow: handleShareNow,
+    onSaveFile: handleSaveFile
   };
 
   const tabs = [
