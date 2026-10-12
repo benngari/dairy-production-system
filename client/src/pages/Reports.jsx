@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import api from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import toast from 'react-hot-toast';
@@ -7,41 +7,86 @@ import TableSkeleton from '../components/TableSkeleton';
 
 const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
+// Small spinning ring shown inside a button while its action is running.
+const ButtonSpinner = () => (
+  <svg className="animate-spin h-4 w-4" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+    <path className="opacity-90" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z" />
+  </svg>
+);
+
+// One action button. While ANY action is running (`busy` is not null) every
+// button is disabled, so a slow server can't be hit by repeated taps. The
+// button that was actually tapped shows a spinner and its working label;
+// the others just dim.
+const ActionButton = ({ kind, busy, color, idleLabel, busyLabel, onClick }) => {
+  const active = busy === kind;
+  return (
+    <button
+      onClick={onClick}
+      disabled={!!busy}
+      aria-busy={active}
+      className={`${color} text-white px-4 py-2 rounded inline-flex items-center gap-2 ${
+        active ? 'cursor-wait' : 'disabled:opacity-50 disabled:cursor-not-allowed'
+      }`}
+    >
+      {active && <ButtonSpinner />}
+      {active ? busyLabel : idleLabel}
+    </button>
+  );
+};
+
 // Kept OUTSIDE Reports (not inside its render body) so it stays a stable
 // component and never remounts when the parent re-renders.
 const ExportButtons = ({
   onExportPDF, onExportExcel,
-  waFormat, setWaFormat, waSending, onSendWhatsApp,
+  waFormat, setWaFormat, busy, slow, onSendWhatsApp,
   waStatus, onShareNow, onSaveFile
 }) => (
   <div className="flex flex-wrap items-center gap-2">
-    <button onClick={onExportPDF} className="bg-red-600 text-white px-4 py-2 rounded">Export PDF</button>
-    <button onClick={onExportExcel} className="bg-green-600 text-white px-4 py-2 rounded">Export Excel</button>
+    <ActionButton
+      kind="pdf" busy={busy} onClick={onExportPDF}
+      color="bg-red-600" idleLabel="Export PDF" busyLabel="Preparing PDF..."
+    />
+    <ActionButton
+      kind="excel" busy={busy} onClick={onExportExcel}
+      color="bg-green-600" idleLabel="Export Excel" busyLabel="Preparing Excel..."
+    />
     <div className="flex items-center gap-1">
       <select
         value={waFormat}
         onChange={(e) => setWaFormat(e.target.value)}
+        disabled={!!busy}
         aria-label="File format to share on WhatsApp"
-        className="border p-2 rounded"
+        className="border p-2 rounded disabled:opacity-50"
       >
         <option value="pdf">PDF</option>
         <option value="excel">Excel</option>
       </select>
-      <button
-        onClick={onSendWhatsApp}
-        disabled={waSending}
-        className="bg-emerald-600 text-white px-4 py-2 rounded disabled:opacity-50"
-      >
-        {waSending ? 'Preparing...' : 'Send via WhatsApp'}
-      </button>
+      <ActionButton
+        kind="whatsapp" busy={busy} onClick={onSendWhatsApp}
+        color="bg-emerald-600" idleLabel="Send via WhatsApp" busyLabel="Preparing..."
+      />
     </div>
+
+    {/* Shown only if an action is taking a while (e.g. the server was asleep),
+        so a slow response doesn't look like the tap did nothing. */}
+    {busy && slow && (
+      <p role="status" className="w-full text-xs text-stone-500">
+        Still working... if the server was asleep this can take up to a minute. Please don't tap again.
+      </p>
+    )}
 
     {/* Browser took too long after the tap, so it wants a fresh tap to open
         the share sheet. The file is already prepared — one more tap. */}
     {waStatus?.kind === 'ready' && (
       <div className="w-full flex flex-wrap items-center gap-2 bg-white border rounded p-2 text-sm">
         <span>Your {waStatus.label} is ready.</span>
-        <button onClick={onShareNow} className="bg-emerald-600 text-white px-3 py-1 rounded">
+        <button
+          onClick={onShareNow}
+          disabled={!!busy}
+          className="bg-emerald-600 text-white px-3 py-1 rounded disabled:opacity-50"
+        >
           Share now
         </button>
       </div>
@@ -95,7 +140,11 @@ const Reports = () => {
   // --- WhatsApp share state (shared across tabs — only one tab is ever
   // visible at a time, same pattern as the rest of this component) ---
   const [waFormat, setWaFormat] = useState('pdf');
-  const [waSending, setWaSending] = useState(false);
+  // Which action is running right now (null = none). While one is running,
+  // every export/share button is disabled.
+  const [busy, setBusy] = useState(null); // null | 'pdf' | 'excel' | 'whatsapp' | 'share'
+  const [slow, setSlow] = useState(false); // true once an action has run for 4s+
+  const busyRef = useRef(null);
   const [waStatus, setWaStatus] = useState(null); // null | {kind:'ready',file,label} | {kind:'fallback',file,label,waLink,fileKind}
 
   const { user } = useAuth();
@@ -108,6 +157,14 @@ const Reports = () => {
   useEffect(() => {
     setWaStatus(null);
   }, [tab, period, startDate, endDate, waFormat]);
+
+  // If an action is still running after 4 seconds, show the "still working"
+  // hint. Cleared automatically the moment the action finishes.
+  useEffect(() => {
+    if (!busy) { setSlow(false); return undefined; }
+    const timer = setTimeout(() => setSlow(true), 4000);
+    return () => clearTimeout(timer);
+  }, [busy]);
 
   useEffect(() => {
     if (tab === 'summary') fetchSummary();
@@ -224,7 +281,22 @@ const Reports = () => {
     return params;
   };
 
-  const handleExportPDF = async () => {
+  // Runs ONE export/share action at a time. The ref (not only the state) is
+  // what blocks a second tap that lands before React has re-rendered the
+  // buttons as disabled.
+  const runBusy = async (kind, action) => {
+    if (busyRef.current) return;
+    busyRef.current = kind;
+    setBusy(kind);
+    try {
+      await action();
+    } finally {
+      busyRef.current = null;
+      setBusy(null);
+    }
+  };
+
+  const handleExportPDF = () => runBusy('pdf', async () => {
     try {
       const params = buildExportParams();
       const res = await api.get(`/reports/export/pdf?${params}`, { responseType: 'blob' });
@@ -236,12 +308,13 @@ const Reports = () => {
       link.click();
       link.remove();
       window.URL.revokeObjectURL(url);
+      toast.success('PDF downloaded');
     } catch (err) {
       toast.error(err.response?.data?.message || 'Error exporting PDF');
     }
-  };
+  });
 
-  const handleExportExcel = async () => {
+  const handleExportExcel = () => runBusy('excel', async () => {
     try {
       const params = buildExportParams();
       const res = await api.get(`/reports/export/excel?${params}`, { responseType: 'blob' });
@@ -253,10 +326,11 @@ const Reports = () => {
       link.click();
       link.remove();
       window.URL.revokeObjectURL(url);
+      toast.success('Excel downloaded');
     } catch (err) {
       toast.error(err.response?.data?.message || 'Error exporting Excel');
     }
-  };
+  });
 
   // Builds the real PDF/Excel file using the same authenticated export
   // endpoints as the Export buttons, as a File object ready to share.
@@ -291,8 +365,7 @@ const Reports = () => {
   // browsers. Where the browser refuses the file (e.g. Excel on many
   // phones, or Brave on desktop), you get a one-tap WhatsApp link plus a
   // Save file button instead.
-  const handleSendWhatsApp = async () => {
-    setWaSending(true);
+  const handleSendWhatsApp = () => runBusy('whatsapp', async () => {
     setWaStatus(null);
     try {
       const { file, label } = await buildReportFile();
@@ -336,14 +409,12 @@ const Reports = () => {
       }
     } catch (err) {
       toast.error(err.response?.data?.message || 'Could not prepare the report');
-    } finally {
-      setWaSending(false);
     }
-  };
+  });
 
   // Second tap for the "ready" case above — opens the share sheet straight
   // away with the file that is already prepared.
-  const handleShareNow = async () => {
+  const handleShareNow = () => runBusy('share', async () => {
     if (waStatus?.kind !== 'ready') return;
     try {
       await navigator.share({ files: [waStatus.file], title: waStatus.label, text: waStatus.label });
@@ -351,17 +422,19 @@ const Reports = () => {
     } catch (err) {
       if (err.name !== 'AbortError') toast.error('Could not open the share sheet');
     }
-  };
+  });
 
   // Saves the prepared file to the device (started by a real tap).
   const handleSaveFile = () => {
-    if (waStatus?.kind === 'fallback') downloadFile(waStatus.file);
+    if (waStatus?.kind !== 'fallback') return;
+    downloadFile(waStatus.file);
+    toast.success('File saved to your device');
   };
 
   const exportButtonProps = {
     onExportPDF: handleExportPDF,
     onExportExcel: handleExportExcel,
-    waFormat, setWaFormat, waSending,
+    waFormat, setWaFormat, busy, slow,
     onSendWhatsApp: handleSendWhatsApp,
     waStatus,
     onShareNow: handleShareNow,
