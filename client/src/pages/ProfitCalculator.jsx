@@ -2,12 +2,13 @@ import React, { useState, useEffect } from 'react';
 import api from '../api/client';
 import toast from 'react-hot-toast';
 import { useAuth } from '../context/AuthContext';
+import { todayString, shiftDay, prettyDay, relativeDay, prettyLocalDate } from '../utils/dates';
 
 const ProfitCalculator = () => {
   const { user } = useAuth();
   const [tab, setTab] = useState('daily');
 
-  const [date, setDate] = useState(() => new Date().toISOString().split('T')[0]);
+  const [date, setDate] = useState(() => todayString());
   const [rows, setRows] = useState([]);
   const [edits, setEdits] = useState({});
   const [loading, setLoading] = useState(true);
@@ -63,10 +64,21 @@ const ProfitCalculator = () => {
     }
     setSaving(true);
     try {
-      await Promise.all(
+      const results = await Promise.all(
         changedIds.map(id => api.put(`/daily-stock/${id}`, edits[id]))
       );
       toast.success(`Saved ${changedIds.length} ${changedIds.length === 1 ? 'entry' : 'entries'}`);
+
+      // Filling in an earlier day late also corrects the opening stock of the
+      // days after it. Say so, so a change on another date is never a surprise.
+      const laterDays = new Set();
+      results.forEach(r => (r.data?.carriedForward || []).forEach(d => laterDays.add(String(d))));
+      if (laterDays.size) {
+        toast(
+          `Opening stock was also updated on later days: ${[...laterDays].sort().map(prettyLocalDate).join(', ')}`,
+          { duration: 8000 }
+        );
+      }
       fetchDailyStock();
     } catch (err) {
       toast.error(err.response?.data?.message || 'Error saving changes');
@@ -102,6 +114,16 @@ const ProfitCalculator = () => {
   const yoghurtRows = rows.filter(r => r.productType === 'Yoghurt');
   const malaRows = rows.filter(r => r.productType === 'Mala');
   const kefirRows = rows.filter(r => r.productType === 'Kefir');
+
+  const todayStr = todayString();
+  const isToday = date === todayStr;
+
+  // Switching date throws away figures typed but not saved yet, so ask first.
+  const changeDate = (next) => {
+    if (!next || next === date) return;
+    if (hasUnsavedChanges && !window.confirm('You have unsaved changes for this date. Switch date and discard them?')) return;
+    setDate(next);
+  };
 
   const renderTable = (title, tableRows) => (
     <div className="bg-white p-4 rounded shadow mb-4">
@@ -184,12 +206,31 @@ const ProfitCalculator = () => {
         <>
           <div className="bg-white p-4 rounded shadow mb-4 flex flex-wrap items-center gap-4">
             <label className="text-sm font-medium">Date</label>
-            <input
-              type="date"
-              value={date}
-              onChange={(e) => setDate(e.target.value)}
-              className="border p-2 rounded"
-            />
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => changeDate(shiftDay(date, -1))}
+                aria-label="Previous day"
+                className="border px-3 py-2 rounded"
+              >
+                ←
+              </button>
+              <input
+                type="date"
+                value={date}
+                onChange={(e) => changeDate(e.target.value)}
+                className="border p-2 rounded"
+              />
+              <button
+                type="button"
+                onClick={() => changeDate(shiftDay(date, 1))}
+                disabled={date >= todayStr}
+                aria-label="Next day"
+                className="border px-3 py-2 rounded disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                →
+              </button>
+            </div>
             <p className="text-xs text-gray-500 flex-1 min-w-[200px]">
               Opening stock is carried forward automatically from the previous day's closing stock.
             </p>
@@ -202,6 +243,18 @@ const ProfitCalculator = () => {
             </button>
           </div>
 
+          {/* Always say which day is being edited; make it loud when it isn't today. */}
+          <div className={`mb-4 rounded p-3 text-sm ${isToday ? 'bg-white border' : 'bg-amber-50 border-2 border-amber-400'}`}>
+            {isToday ? (
+              <span>Editing <strong>{prettyDay(date)}</strong> (today).</span>
+            ) : (
+              <span>
+                You are editing <strong>{prettyDay(date)}</strong> ({relativeDay(date)}), <strong>not today</strong>.
+                Figures saved here are recorded for that day, and the opening stock of any later days is updated to match.
+              </span>
+            )}
+          </div>
+
           {loading ? (
             <div>Loading...</div>
           ) : (
@@ -212,11 +265,11 @@ const ProfitCalculator = () => {
 
               <div className="bg-white p-4 rounded shadow grid grid-cols-2 gap-4">
                 <div>
-                  <h3 className="text-gray-500 text-sm">Total Bottles Sold Today</h3>
+                  <h3 className="text-gray-500 text-sm">Total Bottles Sold — {isToday ? 'Today' : prettyDay(date)}</h3>
                   <p className="text-2xl font-bold">{totals.sold}</p>
                 </div>
                 <div>
-                  <h3 className="text-gray-500 text-sm">Total Revenue Today</h3>
+                  <h3 className="text-gray-500 text-sm">Total Revenue — {isToday ? 'Today' : prettyDay(date)}</h3>
                   <p className="text-2xl font-bold text-green-600">KSh {totals.revenue.toFixed(2)}</p>
                 </div>
               </div>
