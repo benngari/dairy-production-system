@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import api from '../api/client';
 import toast from 'react-hot-toast';
 import MultiSelect from '../components/MultiSelect';
+import { todayString, prettyDay, relativeDay } from '../utils/dates';
 
 const FLAVOUR_COLOUR_MAP = {
   'Mango': 'Annatto Colour',
@@ -28,7 +29,8 @@ const ProductionCalculator = () => {
     BOTTLE_SIZES.reduce((acc, s) => ({ ...acc, [s]: '' }), {})
   );
   const [notes, setNotes] = useState('');
-  const [batchDate, setBatchDate] = useState(() => new Date().toISOString().split('T')[0]);
+  const [batchDate, setBatchDate] = useState(() => todayString());
+  const [recordedFor, setRecordedFor] = useState(null); // the day the last batch was recorded for
   const [result, setResult] = useState(null);
 
   // --- Legacy recipe state ---
@@ -45,6 +47,8 @@ const ProductionCalculator = () => {
       api.get('/recipes').then(res => setRecipes(res.data));
     }
   }, [calcMode]);
+
+  const todayStr = todayString();
 
   const litresPackaged = BOTTLE_SIZES.reduce(
     (sum, s) => sum + (parseFloat(packaging[s]) || 0) * BOTTLE_LITRES[s],
@@ -87,6 +91,10 @@ const ProductionCalculator = () => {
       toast.error('Calculate the batch cost first');
       return;
     }
+    if (!batchDate) {
+      toast.error('Choose the batch date');
+      return;
+    }
     try {
       const packagingPayload = BOTTLE_SIZES
         .filter(s => parseFloat(packaging[s]) > 0)
@@ -102,11 +110,12 @@ const ProductionCalculator = () => {
         date: batchDate
       });
       setResult(res.data);
+      setRecordedFor(batchDate);
       toast.success('Batch recorded');
       setBreakdown(null);
       setPackaging(BOTTLE_SIZES.reduce((acc, s) => ({ ...acc, [s]: '' }), {}));
       setNotes('');
-      setBatchDate(new Date().toISOString().split('T')[0]);
+      setBatchDate(todayString());
     } catch (err) {
       toast.error(err.response?.data?.message || 'Error recording batch');
     }
@@ -176,6 +185,33 @@ const ProductionCalculator = () => {
       {calcMode === 'batch' && (
         <>
           <div className="bg-white p-4 rounded shadow mb-4">
+            {/* Which day is this batch for? Kept at the very top so it can't be
+                missed: the Dashboard's "Today" figures only count batches
+                recorded for today. */}
+            <div className="mb-4">
+              <label className="block text-sm font-medium">Batch Date</label>
+              <div className="flex flex-wrap items-center gap-3">
+                <input
+                  type="date"
+                  value={batchDate}
+                  max={todayStr}
+                  onChange={(e) => setBatchDate(e.target.value)}
+                  className="border p-2 rounded"
+                />
+                {batchDate && (
+                  <span className="text-sm text-gray-600">
+                    Recording for <strong>{prettyDay(batchDate)}</strong> ({relativeDay(batchDate)})
+                  </span>
+                )}
+              </div>
+              {batchDate && batchDate !== todayStr && (
+                <p className="mt-2 text-sm bg-amber-50 border-2 border-amber-400 rounded p-2">
+                  This is not today. The batch will be recorded for <strong>{prettyDay(batchDate)}</strong> and
+                  will <strong>not</strong> count in today's figures on the Dashboard.
+                </p>
+              )}
+            </div>
+
             <div className="grid grid-cols-2 gap-4">
               <div>
                 <label className="block text-sm font-medium">Product Type</label>
@@ -293,18 +329,6 @@ const ProductionCalculator = () => {
                 </p>
               </div>
 
-              <div className="mt-2">
-                <label className="block text-xs text-gray-500">Batch Date</label>
-                <input
-                  type="date"
-                  value={batchDate}
-                  max={new Date().toISOString().split('T')[0]}
-                  onChange={(e) => setBatchDate(e.target.value)}
-                  className="border p-2 rounded"
-                />
-                <p className="text-xs text-gray-500 mt-1">Forgot to log a batch on the day it happened? Set the actual date here.</p>
-              </div>
-
               <textarea
                 placeholder="Notes (optional)"
                 value={notes}
@@ -312,10 +336,16 @@ const ProductionCalculator = () => {
                 className="border p-2 rounded w-full mt-2"
               />
 
+              <p className="mt-3 text-sm text-gray-600">
+                {batchDate
+                  ? <>Will be recorded for <strong>{prettyDay(batchDate)}</strong> ({relativeDay(batchDate)})</>
+                  : 'Choose the batch date at the top of the page'}
+              </p>
+
               <button
                 onClick={handleSubmitBatch}
                 disabled={remainingLitres < 0}
-                className="mt-4 bg-green-600 text-white px-4 py-2 rounded disabled:opacity-50"
+                className="mt-2 bg-green-600 text-white px-4 py-2 rounded disabled:opacity-50"
               >
                 Record Batch & Packaging
               </button>
@@ -325,6 +355,9 @@ const ProductionCalculator = () => {
           {result && (
             <div className="bg-white p-4 rounded shadow">
               <h3 className="font-bold mb-2">Batch Recorded ✅</h3>
+              {recordedFor && (
+                <p className="text-sm text-gray-600">Recorded for: <strong>{prettyDay(recordedFor)}</strong></p>
+              )}
               {result.flavours?.length > 0 && (
                 <p className="text-sm text-gray-600">Flavours: {result.flavours.join(', ')}</p>
               )}
