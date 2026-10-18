@@ -31,6 +31,11 @@ async function getBottleLitresMap() {
   return Object.fromEntries(sizes.map(s => [s.label, s.litres]));
 }
 
+// The day a batch was recorded FOR, e.g. "Sun, 11 Oct 2026". Always in UTC
+// (the same calendar the Dashboard uses) so it reads the same wherever the
+// server runs.
+const dayLabel = (d) => d.toUTCString().slice(0, 16);
+
 async function findIngredientCost(nameFragment) {
   if (!nameFragment) return 0;
   const ing = await Ingredient.findOne({ name: new RegExp(nameFragment, 'i') });
@@ -202,12 +207,29 @@ exports.createProduction = async (req, res) => {
     const { productType } = req.body;
 
     if (productType) {
-      const { milkLitres, flavours = [], colours = [], packaging = [], notes } = req.body;
+      const { milkLitres, flavours = [], colours = [], packaging = [], notes, date } = req.body;
       const settings = (await Settings.findOne()) || new Settings();
       const breakdown = await computeBatchBreakdown(
         { productType, milkLitres, flavours, colours },
         settings
       );
+
+      // Batch date defaults to now, but can be backdated (e.g. logging
+      // yesterday's batch after midnight) — never allowed into the future,
+      // since that would silently skew "Today" dashboard stats and reports
+      // for a day that hasn't happened yet.
+      let batchDate = new Date();
+      if (date) {
+        const parsed = new Date(date);
+        if (isNaN(parsed.getTime())) {
+          return res.status(400).json({ message: 'Invalid date' });
+        }
+        const now = new Date();
+        if (parsed.getTime() > now.getTime()) {
+          return res.status(400).json({ message: 'Batch date cannot be in the future' });
+        }
+        batchDate = parsed;
+      }
 
       const baseDeductions = [
         { fragment: 'sugar', qty: breakdown.sugarKg },
@@ -337,7 +359,8 @@ exports.createProduction = async (req, res) => {
         profit,
         status: 'completed',
         producedBy: req.user.id,
-        notes
+        notes,
+        date: batchDate
       });
 
       await ProductionHistory.create({
@@ -352,13 +375,21 @@ exports.createProduction = async (req, res) => {
         revenue: totalRevenue,
         profit,
         status: 'completed',
-        user: req.user.name || req.user.email
+        user: req.user.name || req.user.email,
+        date: batchDate
       });
 
       // FIX: this audit log call previously sat AFTER `return`, meaning batch
       // creation was never actually being logged. Moved above the return so
-      // it actually executes.
-      await logAction(req, { action: 'create', entityType: 'Production', entityId: production._id, entityLabel: `${productType} batch - ${milkLitres}L`, details: `Cost: KSh ${breakdown.totalBudgetCost.toFixed(2)}` });
+      // it actually executes. The label now includes the day the batch was
+      // recorded FOR, so a backdated batch is obvious in the Audit Log.
+      await logAction(req, {
+        action: 'create',
+        entityType: 'Production',
+        entityId: production._id,
+        entityLabel: `${productType} batch - ${milkLitres}L (${dayLabel(batchDate)})`,
+        details: `Cost: KSh ${breakdown.totalBudgetCost.toFixed(2)}`
+      });
 
       return res.status(201).json(production);
     }

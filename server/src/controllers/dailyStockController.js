@@ -15,6 +15,39 @@ function normalizeDate(dateStr) {
   return d;
 }
 
+// Keeps the day-to-day chain consistent: a day's opening stock must equal the
+// previous day's closing stock. Opening stock is only copied from the previous
+// day when a day's row is first created, so when you fill in a day LATE (e.g.
+// yesterday's figures entered today) the days after it still hold the old
+// opening stock. This pushes the new closing stock forward through every later
+// day that already has a row for the same product + size, recalculating their
+// Sold and Revenue. It stops as soon as a later day already lines up.
+// Returns the later days it changed.
+async function carryForward(record) {
+  const changed = [];
+  let prev = record;
+  for (;;) {
+    const next = await DailyStock.findOne({
+      productType: prev.productType,
+      size: prev.size,
+      date: { $gt: prev.date },
+      isDeleted: { $ne: true }
+    }).sort({ date: 1 });
+
+    if (!next || next.openingStock === prev.closingStock) break;
+
+    next.openingStock = prev.closingStock;
+    next.soldQuantity = next.openingStock + next.addedStock - next.closingStock;
+    next.revenue = next.soldQuantity * next.unitPrice;
+    next.updatedAt = new Date();
+    await next.save();
+
+    changed.push(next);
+    prev = next;
+  }
+  return changed;
+}
+
 // GET /api/daily-stock?date=YYYY-MM-DD
 exports.getDailyStock = async (req, res) => {
   try {
@@ -83,15 +116,19 @@ exports.updateDailyStock = async (req, res) => {
     record.updatedAt = new Date();
     await record.save();
 
+    // If this was a late entry for an earlier day, fix the days after it.
+    const carried = await carryForward(record);
+
     await logAction(req, {
       action: 'update',
       entityType: 'DailyStock',
       entityId: record._id,
       entityLabel: `${record.productType} ${record.size} - ${record.date.toDateString()}`,
-      details: `Sold: ${record.soldQuantity}, Revenue: KSh ${record.revenue.toFixed(2)}`
+      details: `Sold: ${record.soldQuantity}, Revenue: KSh ${record.revenue.toFixed(2)}` +
+        (carried.length ? ` | Opening stock carried forward to ${carried.length} later day(s)` : '')
     });
 
-    res.json(record);
+    res.json({ ...record.toObject(), carriedForward: carried.map(d => d.date) });
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
