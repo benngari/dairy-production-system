@@ -470,6 +470,57 @@ exports.getProductionById = async (req, res) => {
   }
 };
 
+// PATCH /api/production/:id/date — Administrator only.
+// Moves a batch to another day. Body: { date: 'YYYY-MM-DD' }.
+// Changes the batch's own date AND its Reports copy together; costs, revenue
+// and stock used stay exactly as recorded.
+exports.updateProductionDate = async (req, res) => {
+  try {
+    const { date } = req.body;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date || '')) {
+      return res.status(400).json({ message: 'Invalid date' });
+    }
+    const parsed = new Date(date);
+    // Node quietly rolls impossible dates over (31 Feb -> 3 Mar); refuse those.
+    if (isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== date) {
+      return res.status(400).json({ message: 'Invalid date' });
+    }
+    if (parsed.getTime() > Date.now()) {
+      return res.status(400).json({ message: 'Batch date cannot be in the future' });
+    }
+
+    const production = await Production.findById(req.params.id);
+    if (!production) return res.status(404).json({ message: 'Production not found' });
+
+    const oldDate = production.date;
+    if (oldDate && new Date(oldDate).toISOString().slice(0, 10) === date) {
+      return res.json({ message: 'Date unchanged', unchanged: true, date: oldDate });
+    }
+
+    await Production.updateOne({ _id: production._id }, { $set: { date: parsed } });
+    try {
+      await ProductionHistory.updateOne({ productionId: production._id }, { $set: { date: parsed } });
+    } catch (historyError) {
+      // keep the two copies in step: undo the first change if the second fails
+      await Production.updateOne({ _id: production._id }, { $set: { date: oldDate } });
+      throw historyError;
+    }
+
+    const dayText = (d) => d.toUTCString().slice(0, 16);
+    await logAction(req, {
+      action: 'update',
+      entityType: 'Production',
+      entityId: production._id,
+      entityLabel: `${production.productType || 'Production'} batch - ${(production.milkLitres || production.milkQuantity || 0)}L`,
+      details: `Batch date changed from ${oldDate ? dayText(new Date(oldDate)) : 'unknown'} to ${dayText(parsed)}`
+    });
+
+    res.json({ message: 'Batch date updated', date: parsed });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
 exports.deleteProduction = async (req, res) => {
   try {
     const production = await Production.findById(req.params.id);

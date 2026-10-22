@@ -4,6 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import toast from 'react-hot-toast';
 import EmptyState from '../components/EmptyState';
 import TableSkeleton from '../components/TableSkeleton';
+import BatchActions from '../components/BatchActions';
 
 const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
@@ -516,11 +517,14 @@ const Reports = () => {
                   <td>{item.profit != null ? `KSh ${item.profit.toFixed(2)}` : '-'}</td>
                   <td>{item.status}</td>
                   <td>{item.user}</td>
-                  {user?.role === 'Administrator' && (
-                    <td>
-                      <button onClick={() => handleDeleteBatch(item)} className="text-red-600 text-sm hover:underline">
-                        Delete
-                      </button>
+                                    {user?.role === 'Administrator' && (
+                    <td className="whitespace-nowrap">
+                      <BatchActions
+                        key={item.productionId || idx}
+                        item={item}
+                        onDelete={() => handleDeleteBatch(item)}
+                        onChanged={fetchHistory}
+                      />
                     </td>
                   )}
                 </tr>
