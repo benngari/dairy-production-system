@@ -5,6 +5,7 @@ import toast from 'react-hot-toast';
 import EmptyState from '../components/EmptyState';
 import TableSkeleton from '../components/TableSkeleton';
 import BatchActions from '../components/BatchActions';
+import Pagination, { usePagination } from '../components/Pagination';
 
 const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
@@ -149,6 +150,14 @@ const Reports = () => {
   const [waStatus, setWaStatus] = useState(null); // null | {kind:'ready',file,label} | {kind:'fallback',file,label,waLink,fileKind}
 
   const { user } = useAuth();
+
+  // Paging for the lists that grow every day. They go back to page 1 when the
+  // date filter / period changes, and step back automatically if the last
+  // item on the last page is deleted.
+  const historyPager = usePagination(history, 25, [startDate, endDate]);
+  const summaryPager = usePagination(summary, 25, [period]);
+  const dailyTotalsPager = usePagination(dailyStockSummary, 25, [startDate, endDate]);
+  const dailyDetailPager = usePagination(dailyStockHistory, 50, [startDate, endDate]);
 
   useEffect(() => {
     fetchHistory();
@@ -486,6 +495,7 @@ const Reports = () => {
           ) : history.length === 0 ? (
             <EmptyState icon="📋" title="No batches recorded yet" subtitle="Batches you record in Production Calculator will show up here." />
           ) : (
+          <>
           <table className="min-w-full bg-white shadow rounded">
             <thead>
               <tr className="border-b">
@@ -504,8 +514,8 @@ const Reports = () => {
               </tr>
             </thead>
             <tbody>
-              {(history || []).map((item, idx) => (
-                <tr key={idx} className="border-b">
+              {historyPager.items.map((item, idx) => (
+                <tr key={item.productionId || idx} className="border-b">
                   <td className="p-2">{new Date(item.date).toLocaleDateString()}</td>
                   <td>{item.recipeName}</td>
                   <td>{(item.flavours || []).join(', ') || '-'}</td>
@@ -517,7 +527,7 @@ const Reports = () => {
                   <td>{item.profit != null ? `KSh ${item.profit.toFixed(2)}` : '-'}</td>
                   <td>{item.status}</td>
                   <td>{item.user}</td>
-                                    {user?.role === 'Administrator' && (
+                  {user?.role === 'Administrator' && (
                     <td className="whitespace-nowrap">
                       <BatchActions
                         key={item.productionId || idx}
@@ -531,6 +541,8 @@ const Reports = () => {
               ))}
             </tbody>
           </table>
+          <Pagination pager={historyPager} />
+          </>
           )}
         </>
       )}
@@ -556,6 +568,7 @@ const Reports = () => {
           ) : summary.length === 0 ? (
             <EmptyState icon="📊" title="No summary data yet" subtitle="Once batches are recorded, this view rolls them up by day, week, or month." />
           ) : (
+          <>
           <table className="min-w-full bg-white shadow rounded">
             <thead>
               <tr className="border-b">
@@ -569,7 +582,7 @@ const Reports = () => {
               </tr>
             </thead>
             <tbody>
-              {(summary || []).map((row, idx) => (
+              {summaryPager.items.map((row, idx) => (
                 <tr key={idx} className="border-b">
                   <td className="p-2">{row._id?.period}</td>
                   <td>{row._id?.productType}</td>
@@ -582,6 +595,8 @@ const Reports = () => {
               ))}
             </tbody>
           </table>
+          <Pagination pager={summaryPager} />
+          </>
           )}
         </>
       )}
@@ -678,6 +693,7 @@ const Reports = () => {
             ) : dailyStockSummary.length === 0 ? (
               <EmptyState icon="📅" title="No sales recorded for this range" subtitle="Adjust the date filter above or record sales in Daily Stock & Revenue." />
             ) : (
+            <>
             <table className="min-w-full text-sm">
               <thead>
                 <tr className="border-b">
@@ -687,7 +703,7 @@ const Reports = () => {
                 </tr>
               </thead>
               <tbody>
-                {(dailyStockSummary || []).map((row, idx) => (
+                {dailyTotalsPager.items.map((row, idx) => (
                   <tr key={idx} className="border-b">
                     <td className="py-1">{row._id}</td>
                     <td className="text-center">{row.totalSold}</td>
@@ -696,6 +712,8 @@ const Reports = () => {
                 ))}
               </tbody>
             </table>
+            <Pagination pager={dailyTotalsPager} />
+            </>
             )}
           </div>
 
@@ -706,6 +724,7 @@ const Reports = () => {
             ) : dailyStockHistory.length === 0 ? (
               <EmptyState icon="📦" title="No detail rows for this range" subtitle="Adjust the date filter above or record sales in Daily Stock & Revenue." />
             ) : (
+            <>
             <table className="min-w-full text-sm">
               <thead>
                 <tr className="border-b">
@@ -721,7 +740,7 @@ const Reports = () => {
                 </tr>
               </thead>
               <tbody>
-                {(dailyStockHistory || []).map((row) => (
+                {dailyDetailPager.items.map((row) => (
                   <tr key={row._id} className="border-b">
                     <td className="py-1">{new Date(row.date).toLocaleDateString()}</td>
                     <td>{row.productType}</td>
@@ -740,6 +759,8 @@ const Reports = () => {
                 ))}
               </tbody>
             </table>
+            <Pagination pager={dailyDetailPager} />
+            </>
             )}
           </div>
         </div>
