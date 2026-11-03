@@ -13,24 +13,26 @@ const FLAVOUR_COLOUR_MAP = {
 };
 const FLAVOURS = Object.keys(FLAVOUR_COLOUR_MAP);
 const COLOUR_OPTIONS = ['Annatto Colour', 'Red Beet Colour', 'Lutein'];
-const BOTTLE_SIZES = ['500ml', '1L', '2L', '3L', '5L'];
-const BOTTLE_LITRES = { '500ml': 0.5, '1L': 1, '2L': 2, '3L': 3, '5L': 5 };
+
+// Butter and Ghee are measured in kilograms; every other product in litres.
+const WEIGHT_PRODUCTS = ['Butter', 'Ghee'];
+const unitOfProduct = (productType) => (WEIGHT_PRODUCTS.includes(productType) ? 'kg' : 'L');
 
 const ProductionCalculator = () => {
-  const [calcMode, setCalcMode] = useState('batch'); // 'batch' (Yoghurt/Mala) or 'recipe' (legacy)
+  const [calcMode, setCalcMode] = useState('batch'); // 'batch' (Yoghurt/Mala/...) or 'recipe' (legacy)
 
-  // --- Batch (Yoghurt/Mala) state ---
+  // --- Batch state ---
   const [productType, setProductType] = useState('Yoghurt');
   const [milkLitres, setMilkLitres] = useState('');
+  const [outputKg, setOutputKg] = useState('');           // Butter / Ghee: kg actually produced
   const [flavours, setFlavours] = useState([]);
   const [colours, setColours] = useState([]);
   const [breakdown, setBreakdown] = useState(null);
-  const [packaging, setPackaging] = useState(
-    BOTTLE_SIZES.reduce((acc, s) => ({ ...acc, [s]: '' }), {})
-  );
+  const [sizes, setSizes] = useState([]);                 // every active size: { label, litres, unit }
+  const [packaging, setPackaging] = useState({});         // size label -> number of bottles/packs
   const [notes, setNotes] = useState('');
   const [batchDate, setBatchDate] = useState(() => todayString());
-  const [recordedFor, setRecordedFor] = useState(null); // the day the last batch was recorded for
+  const [recordedFor, setRecordedFor] = useState(null);   // the day the last batch was recorded for
   const [result, setResult] = useState(null);
 
   // --- Legacy recipe state ---
@@ -43,6 +45,10 @@ const ProductionCalculator = () => {
   const [storeCheck, setStoreCheck] = useState(null);
 
   useEffect(() => {
+    api.get('/bottle-sizes').then(res => setSizes(res.data)).catch(() => {});
+  }, []);
+
+  useEffect(() => {
     if (calcMode === 'recipe') {
       api.get('/recipes').then(res => setRecipes(res.data));
     }
@@ -50,11 +56,18 @@ const ProductionCalculator = () => {
 
   const todayStr = todayString();
 
-  const litresPackaged = BOTTLE_SIZES.reduce(
-    (sum, s) => sum + (parseFloat(packaging[s]) || 0) * BOTTLE_LITRES[s],
+  // Litre products use litre sizes (500ml, 1L...), Butter/Ghee use weight sizes (250g, 1kg...).
+  const unit = unitOfProduct(productType);
+  const isWeight = unit === 'kg';
+  const productSizes = sizes.filter(s => (s.unit || 'L') === unit);
+
+  const packagedAmount = productSizes.reduce(
+    (sum, s) => sum + (parseFloat(packaging[s.label]) || 0) * s.litres,
     0
   );
-  const remainingLitres = milkLitres ? (parseFloat(milkLitres) - litresPackaged) : 0;
+  const produced = isWeight ? (parseFloat(outputKg) || 0) : (parseFloat(milkLitres) || 0);
+  const remaining = produced > 0 ? produced - packagedAmount : 0;
+  const overPackaged = remaining < -0.0001;
 
   const handleSuggestColours = () => {
     const suggested = [...new Set(
@@ -66,7 +79,9 @@ const ProductionCalculator = () => {
   const handleProductTypeChange = (value) => {
     setProductType(value);
     setBreakdown(null);
-    if (value === 'Mala' || value === 'Kefir') {
+    setPackaging({});
+    setOutputKg('');
+    if (value !== 'Yoghurt') {
       setFlavours([]);
       setColours([]);
     }
@@ -95,14 +110,19 @@ const ProductionCalculator = () => {
       toast.error('Choose the batch date');
       return;
     }
+    if (isWeight && !(parseFloat(outputKg) > 0)) {
+      toast.error(`Enter the kilograms of ${productType} produced`);
+      return;
+    }
     try {
-      const packagingPayload = BOTTLE_SIZES
-        .filter(s => parseFloat(packaging[s]) > 0)
-        .map(s => ({ size: s, bottles: parseFloat(packaging[s]) }));
+      const packagingPayload = productSizes
+        .filter(s => parseFloat(packaging[s.label]) > 0)
+        .map(s => ({ size: s.label, bottles: parseFloat(packaging[s.label]) }));
 
       const res = await api.post('/production', {
         productType,
         milkLitres: parseFloat(milkLitres),
+        outputKg: isWeight ? parseFloat(outputKg) : undefined,
         flavours: productType === 'Yoghurt' ? flavours : [],
         colours: productType === 'Yoghurt' ? colours : [],
         packaging: packagingPayload,
@@ -113,7 +133,8 @@ const ProductionCalculator = () => {
       setRecordedFor(batchDate);
       toast.success('Batch recorded');
       setBreakdown(null);
-      setPackaging(BOTTLE_SIZES.reduce((acc, s) => ({ ...acc, [s]: '' }), {}));
+      setPackaging({});
+      setOutputKg('');
       setNotes('');
       setBatchDate(todayString());
     } catch (err) {
@@ -171,7 +192,7 @@ const ProductionCalculator = () => {
             onClick={() => setCalcMode('batch')}
             className={`px-3 py-1 rounded ${calcMode === 'batch' ? 'bg-green-600 text-white' : 'bg-gray-200'}`}
           >
-            Yoghurt / Mala Batch
+            Product Batch
           </button>
           <button
             onClick={() => setCalcMode('recipe')}
@@ -219,6 +240,8 @@ const ProductionCalculator = () => {
                   <option value="Yoghurt">Yoghurt</option>
                   <option value="Mala">Mala</option>
                   <option value="Kefir">Kefir</option>
+                  <option value="Butter">Butter</option>
+                  <option value="Ghee">Ghee</option>
                 </select>
               </div>
               <div>
@@ -226,6 +249,23 @@ const ProductionCalculator = () => {
                 <input type="number" value={milkLitres} onChange={(e) => setMilkLitres(e.target.value)} className="border p-2 rounded w-full" min="0" step="0.1" />
               </div>
             </div>
+
+            {isWeight && (
+              <div className="mt-4">
+                <label className="block text-sm font-medium">{productType} produced (kg)</label>
+                <input
+                  type="number"
+                  value={outputKg}
+                  onChange={(e) => setOutputKg(e.target.value)}
+                  className="border p-2 rounded w-full sm:w-1/2"
+                  min="0"
+                  step="0.01"
+                />
+                <p className="text-xs text-gray-500 mt-1">
+                  Weigh what the batch actually produced. It can't be worked out from the milk.
+                </p>
+              </div>
+            )}
 
             {productType === 'Yoghurt' && (
               <div className="grid grid-cols-2 gap-4 mt-4">
@@ -260,8 +300,8 @@ const ProductionCalculator = () => {
             {productType === 'Mala' && (
               <p className="text-sm text-gray-500 mt-4">Mala only uses Culture — no flavours or colours apply.</p>
             )}
-            {productType === 'Kefir' && (
-              <p className="text-sm text-gray-500 mt-4">Kefir only uses Milk — no culture, flavours, or colours apply.</p>
+            {(productType === 'Kefir' || isWeight) && (
+              <p className="text-sm text-gray-500 mt-4">{productType} only uses Milk — no culture, flavours, or colours apply.</p>
             )}
 
             <button onClick={handleCalculateBatch} className="mt-4 bg-blue-600 text-white px-4 py-2 rounded">
@@ -307,25 +347,31 @@ const ProductionCalculator = () => {
               <p className="font-bold mt-3">Total Budget Cost: KSh {breakdown.totalBudgetCost.toFixed(2)}</p>
 
               <h3 className="font-bold mt-4 mb-2">Package This Batch</h3>
-              <div className="grid grid-cols-5 gap-2">
-                {BOTTLE_SIZES.map(size => (
-                  <div key={size}>
-                    <label className="block text-xs text-gray-500">{size} bottles</label>
-                    <input
-                      type="number"
-                      min="0"
-                      value={packaging[size]}
-                      onChange={(e) => setPackaging({ ...packaging, [size]: e.target.value })}
-                      className="border p-2 rounded w-full"
-                    />
-                  </div>
-                ))}
-              </div>
+              {productSizes.length === 0 ? (
+                <p className="text-sm text-gray-500">
+                  No {isWeight ? 'weight' : 'litre'} sizes yet. Add them in Settings → Bottle Sizes.
+                </p>
+              ) : (
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2">
+                  {productSizes.map(s => (
+                    <div key={s.label}>
+                      <label className="block text-xs text-gray-500">{s.label} {isWeight ? 'packs' : 'bottles'}</label>
+                      <input
+                        type="number"
+                        min="0"
+                        value={packaging[s.label] ?? ''}
+                        onChange={(e) => setPackaging({ ...packaging, [s.label]: e.target.value })}
+                        className="border p-2 rounded w-full"
+                      />
+                    </div>
+                  ))}
+                </div>
+              )}
               <div className="mt-2 text-sm text-gray-700">
-                <p>Litres packaged: {litresPackaged.toFixed(2)} L</p>
-                <p className={remainingLitres < 0 ? 'text-red-600 font-bold' : ''}>
-                  Remaining product: {remainingLitres.toFixed(2)} L
-                  {remainingLitres < 0 && ' (exceeds milk produced!)'}
+                <p>{isWeight ? 'Kilograms' : 'Litres'} packaged: {packagedAmount.toFixed(2)} {unit}</p>
+                <p className={overPackaged ? 'text-red-600 font-bold' : ''}>
+                  Remaining product: {remaining.toFixed(2)} {unit}
+                  {overPackaged && (isWeight ? ' (exceeds kg produced!)' : ' (exceeds milk produced!)')}
                 </p>
               </div>
 
@@ -344,7 +390,7 @@ const ProductionCalculator = () => {
 
               <button
                 onClick={handleSubmitBatch}
-                disabled={remainingLitres < 0}
+                disabled={overPackaged}
                 className="mt-2 bg-green-600 text-white px-4 py-2 rounded disabled:opacity-50"
               >
                 Record Batch & Packaging
@@ -370,11 +416,11 @@ const ProductionCalculator = () => {
                 <p className={result.profit >= 0 ? 'text-green-600 font-bold' : 'text-red-600 font-bold'}>
                   Profit: KSh {result.profit.toFixed(2)}
                 </p>
-                <p>Remaining Product: {result.remainingLitres.toFixed(2)} L</p>
+                <p>Remaining Product: {result.remainingLitres.toFixed(2)} {unitOfProduct(result.productType)}</p>
               </div>
               {result.revenue.needsPricing && (
                 <p className="text-yellow-600 text-sm mt-2">
-                  ⚠️ Some bottle sizes have no selling price set (e.g. 2L) — set them in Settings for accurate revenue.
+                  ⚠️ Some sizes have no selling price set — set them in Settings for accurate revenue.
                 </p>
               )}
             </div>

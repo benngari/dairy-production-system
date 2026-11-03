@@ -3,6 +3,7 @@ const Ingredient = require('../models/Ingredient');
 const Packaging = require('../models/Packaging');
 const ProductionHistory = require('../models/ProductionHistory');
 const { PRODUCT_TYPES } = require('../config/productionConstants');
+const { WEIGHT_PRODUCTS } = require('../config/productUnits');
 
 exports.getDashboardData = async (req, res) => {
   try {
@@ -14,7 +15,10 @@ exports.getDashboardData = async (req, res) => {
 
     // Use milkLitres (new batches) with milkQuantity as a fallback (legacy recipes)
     const totalMilkUsed = todayProductions.reduce((sum, p) => sum + (p.milkLitres || p.milkQuantity || 0), 0);
-    const totalOutput = todayProductions.reduce((sum, p) => sum + (p.producedQuantity || 0), 0);
+        // Butter and Ghee output is in kg, so it is kept out of the litre output.
+    const isWeight = (p) => WEIGHT_PRODUCTS.includes(p.productType);
+    const totalOutput = todayProductions.filter(p => !isWeight(p)).reduce((sum, p) => sum + (p.producedQuantity || 0), 0);
+    const totalOutputKg = todayProductions.filter(isWeight).reduce((sum, p) => sum + (p.producedQuantity || 0), 0);
     const totalRevenue = todayProductions.reduce((sum, p) => sum + (p.revenue?.totalRevenue || 0), 0);
     const totalProfit = todayProductions.reduce((sum, p) => sum + (p.profit || 0), 0);
 
@@ -33,7 +37,7 @@ exports.getDashboardData = async (req, res) => {
       { $group: {
           _id: { $dateToString: { format: "%Y-%m-%d", date: "$date" } },
           totalMilk: { $sum: { $ifNull: ["$milkLitres", "$milkQuantity"] } },
-          totalOutput: { $sum: "$producedQuantity" }
+          totalOutput: { $sum: { $cond: [{ $in: ['$productType', WEIGHT_PRODUCTS] }, 0, '$producedQuantity'] } }
         }
       },
       { $sort: { _id: 1 } }
@@ -49,7 +53,7 @@ exports.getDashboardData = async (req, res) => {
       { $group: {
           _id: { $dateToString: { format: "%Y-%m-%d", date: "$date" } },
           totalMilk: { $sum: { $ifNull: ["$milkLitres", "$milkQuantity"] } },
-          totalOutput: { $sum: "$producedQuantity" }
+          totalOutput: { $sum: { $cond: [{ $in: ['$productType', WEIGHT_PRODUCTS] }, 0, '$producedQuantity'] } }
         }
       },
       { $sort: { _id: 1 } }
@@ -62,7 +66,7 @@ exports.getDashboardData = async (req, res) => {
       { $group: {
           _id: { $dateToString: { format: "%Y-%m-%d", date: "$date" } },
           totalMilk: { $sum: { $ifNull: ["$milkLitres", "$milkQuantity"] } },
-          totalOutput: { $sum: "$producedQuantity" }
+          totalOutput: { $sum: { $cond: [{ $in: ['$productType', WEIGHT_PRODUCTS] }, 0, '$producedQuantity'] } }
         }
       },
       { $sort: { _id: 1 } }
@@ -77,7 +81,8 @@ exports.getDashboardData = async (req, res) => {
           totalProductionCost: { $sum: '$costBreakdown.totalBudgetCost' },
           totalRevenue: { $sum: '$revenue.totalRevenue' },
           totalProfit: { $sum: '$profit' },
-          totalRemainingProduct: { $sum: '$remainingLitres' }
+          totalRemainingProduct: { $sum: { $cond: [{ $in: ['$productType', WEIGHT_PRODUCTS] }, 0, '$remainingLitres'] } },
+          totalRemainingKg: { $sum: { $cond: [{ $in: ['$productType', WEIGHT_PRODUCTS] }, '$remainingLitres', 0] } }
         }
       }
     ]);
@@ -96,7 +101,8 @@ exports.getDashboardData = async (req, res) => {
       today: {
         productions: todayProductions.length,
         milkUsed: totalMilkUsed,
-        output: totalOutput,
+                output: totalOutput,
+        outputKg: totalOutputKg,
         revenue: totalRevenue,
         profit: totalProfit
       },

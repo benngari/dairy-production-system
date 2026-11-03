@@ -521,7 +521,7 @@ const Reports = () => {
                   <td>{(item.flavours || []).join(', ') || '-'}</td>
                   <td>{(item.colours || []).join(', ') || '-'}</td>
                   <td>{item.milkUsed}</td>
-                  <td>{item.output}</td>
+                  <td>{item.output}{['Butter', 'Ghee'].includes(item.productType) ? ' kg' : ''}</td>
                   <td>{item.totalCost != null ? `KSh ${item.totalCost.toFixed(2)}` : '-'}</td>
                   <td>{item.revenue != null ? `KSh ${item.revenue.toFixed(2)}` : '-'}</td>
                   <td>{item.profit != null ? `KSh ${item.profit.toFixed(2)}` : '-'}</td>

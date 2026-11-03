@@ -114,6 +114,8 @@ const ProfitCalculator = () => {
   const yoghurtRows = rows.filter(r => r.productType === 'Yoghurt');
   const malaRows = rows.filter(r => r.productType === 'Mala');
   const kefirRows = rows.filter(r => r.productType === 'Kefir');
+  const butterRows = rows.filter(r => r.productType === 'Butter');
+  const gheeRows = rows.filter(r => r.productType === 'Ghee');
 
   const todayStr = todayString();
   const isToday = date === todayStr;
@@ -262,10 +264,12 @@ const ProfitCalculator = () => {
               {renderTable('Yoghurt', yoghurtRows)}
               {renderTable('Mala', malaRows)}
               {renderTable('Kefir', kefirRows)}
+              {butterRows.length > 0 && renderTable('Butter', butterRows)}
+              {gheeRows.length > 0 && renderTable('Ghee', gheeRows)}
 
               <div className="bg-white p-4 rounded shadow grid grid-cols-2 gap-4">
                 <div>
-                  <h3 className="text-gray-500 text-sm">Total Bottles Sold — {isToday ? 'Today' : prettyDay(date)}</h3>
+                  <h3 className="text-gray-500 text-sm">Total Units Sold — {isToday ? 'Today' : prettyDay(date)}</h3>
                   <p className="text-2xl font-bold">{totals.sold}</p>
                 </div>
                 <div>

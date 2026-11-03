@@ -22,6 +22,7 @@ const {
   FLAVOUR_COLOUR_MAP,
   PRODUCT_TYPES
 } = require('../config/productionConstants');
+const { unitOfProduct } = require('../config/productUnits');
 
 // Bottle litres-per-size now lives in the BottleSize collection (Settings >
 // Bottle Sizes), not a hardcoded constant — so a new size added there works
@@ -29,6 +30,11 @@ const {
 async function getBottleLitresMap() {
   const sizes = await BottleSize.find({ isActive: true });
   return Object.fromEntries(sizes.map(s => [s.label, s.litres]));
+}
+// label -> 'L' or 'kg' (sizes saved before units existed are litre sizes)
+async function getBottleUnitMap() {
+  const sizes = await BottleSize.find({ isActive: true });
+  return Object.fromEntries(sizes.map(s => [s.label, s.unit || 'L']));
 }
 
 // The day a batch was recorded FOR, e.g. "Sun, 11 Oct 2026". Always in UTC
@@ -49,7 +55,7 @@ async function computeBatchBreakdown({ productType, milkLitres, flavours = [], c
   if (!milkLitres || milkLitres <= 0) {
     throw new Error('milkLitres must be a positive number');
   }
-  if ((productType === 'Mala' || productType === 'Kefir') && (flavours.length > 0 || colours.length > 0)) {
+  if (productType !== 'Yoghurt' && (flavours.length > 0 || colours.length > 0)) {
     throw new Error(`${productType} does not use flavours or colours`);
   }
 
@@ -71,7 +77,7 @@ async function computeBatchBreakdown({ productType, milkLitres, flavours = [], c
 
   // Kefir doesn't use Culture either — Yoghurt and Mala do.
   let cultureSachets = 0, cultureCost = 0;
-  if (productType !== 'Kefir') {
+  if (productType === 'Yoghurt' || productType === 'Mala') {
     cultureSachets = milkLitres / CULTURE_LITRES_PER_SACHET;
     const cultureUnitCost = (await findIngredientCost('culture')) || settings.cultureCostPerSachet || 0;
     cultureCost = cultureSachets * cultureUnitCost;
@@ -207,13 +213,20 @@ exports.createProduction = async (req, res) => {
     const { productType } = req.body;
 
     if (productType) {
-      const { milkLitres, flavours = [], colours = [], packaging = [], notes, date } = req.body;
+      const { milkLitres, flavours = [], colours = [], packaging = [], notes, date, outputKg } = req.body;
       const settings = (await Settings.findOne()) || new Settings();
       const breakdown = await computeBatchBreakdown(
         { productType, milkLitres, flavours, colours },
         settings
       );
 
+            // Butter and Ghee are measured in kilograms: the kg actually produced
+      // is entered for each batch (it can't be worked out from the milk).
+      const isWeight = unitOfProduct(productType) === 'kg';
+      const kgProduced = parseFloat(outputKg);
+      if (isWeight && !(kgProduced > 0)) {
+        return res.status(400).json({ message: `Enter the kilograms of ${productType} produced` });
+      }
       // Batch date defaults to now, but can be backdated (e.g. logging
       // yesterday's batch after midnight) — never allowed into the future,
       // since that would silently skew "Today" dashboard stats and reports
@@ -292,6 +305,7 @@ exports.createProduction = async (req, res) => {
       // long as its Settings.sellingPrices key matches (yoghurt/mala/kefir).
       const priceTable = settings.sellingPrices?.[productType.toLowerCase()];
       const bottleLitresMap = await getBottleLitresMap();
+      const bottleUnitMap = await getBottleUnitMap();
       let litresPackaged = 0;
       let totalRevenue = 0;
       let needsPricing = false;
@@ -302,6 +316,9 @@ exports.createProduction = async (req, res) => {
         const litresPerBottle = bottleLitresMap[p.size];
         if (!litresPerBottle) {
           return res.status(400).json({ message: `Unsupported bottle size: ${p.size}` });
+        }
+                if (bottleUnitMap[p.size] !== unitOfProduct(productType)) {
+          return res.status(400).json({ message: `${p.size} is not a ${unitOfProduct(productType) === 'kg' ? 'weight' : 'litre'} size, so it can't be used for ${productType}` });
         }
         const pack = await Packaging.findOne({ size: p.size });
         if (!pack) return res.status(400).json({ message: `Packaging size ${p.size} not found in inventory` });
@@ -323,7 +340,7 @@ exports.createProduction = async (req, res) => {
         packagingRecords.push({ size: p.size, bottles: p.bottles, litres, unitPrice: unitPrice || 0, subtotal });
       }
 
-      const producedQuantity = milkLitres;
+      const producedQuantity = isWeight ? kgProduced : milkLitres;
       const remainingLitres = producedQuantity - litresPackaged;
       const profit = totalRevenue - breakdown.totalBudgetCost;
 
