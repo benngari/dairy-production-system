@@ -45,6 +45,9 @@ const Dashboard = () => {
         <StatCard label="Today's Productions" value={data.today.productions || 0} />
         <StatCard label="Milk Used Today" value={`${(data.today.milkUsed || 0).toFixed(2)} L`} />
         <StatCard label="Output Today" value={`${(data.today.output || 0).toFixed(2)}`} />
+        {data.today.outputKg > 0 && (
+          <StatCard label="Butter/Ghee Today" value={`${data.today.outputKg.toFixed(2)} kg`} />
+        )}
         <StatCard label="Revenue Today" value={`KSh ${(data.today.revenue || 0).toFixed(0)}`} />
         <StatCard
           label="Profit Today"
@@ -57,7 +60,7 @@ const Dashboard = () => {
       </div>
 
       <div>
-        <h2 className="text-sm font-semibold text-stone-500 uppercase tracking-wide mb-3">Yoghurt & Mala Totals (All Time)</h2>
+        <h2 className="text-sm font-semibold text-stone-500 uppercase tracking-wide mb-3">Production Totals (All Time)</h2>
         <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
           <StatCard label="Milk Processed" value={`${(totals.totalMilkProcessed || 0).toFixed(0)} L`} />
           <StatCard label="Production Cost" value={`KSh ${(totals.totalProductionCost || 0).toFixed(0)}`} />
@@ -72,6 +75,9 @@ const Dashboard = () => {
           />
           <StatCard label="Bottles Produced" value={data.totalBottlesProduced || 0} />
           <StatCard label="Remaining Product" value={`${(totals.totalRemainingProduct || 0).toFixed(2)} L`} />
+          {totals.totalRemainingKg > 0 && (
+            <StatCard label="Remaining (kg)" value={`${totals.totalRemainingKg.toFixed(2)} kg`} />
+          )}
         </div>
       </div>
 
@@ -187,7 +193,7 @@ const Dashboard = () => {
                     <td>{new Date(batch.date).toLocaleDateString()}</td>
                     <td className="font-medium">{batch.recipeName}</td>
                     <td>{batch.milkUsed}</td>
-                    <td>{batch.output}</td>
+                    <td>{batch.output}{['Butter', 'Ghee'].includes(batch.productType) ? ' kg' : ''}</td>
                     <td className={batch.profit >= 0 ? 'text-green-700' : 'text-red-600'}>
                       {batch.profit != null ? `KSh ${batch.profit.toFixed(2)}` : '-'}
                     </td>
