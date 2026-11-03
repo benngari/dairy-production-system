@@ -25,7 +25,9 @@ const settingsSchema = new mongoose.Schema({
   sellingPrices: {
     yoghurt: { type: mongoose.Schema.Types.Mixed, default: { '500ml': 85, '1L': 160, '3L': 450, '5L': 700 } },
     mala: { type: mongoose.Schema.Types.Mixed, default: { '1L': 130, '3L': 350, '5L': 550 } },
-    kefir: { type: mongoose.Schema.Types.Mixed, default: {} }
+    kefir: { type: mongoose.Schema.Types.Mixed, default: {} },
+    butter: { type: mongoose.Schema.Types.Mixed, default: {} },
+    ghee: { type: mongoose.Schema.Types.Mixed, default: {} }
   },
   updatedAt: { type: Date, default: Date.now }
 });

@@ -3,11 +3,9 @@ const Settings = require('../models/Settings');
 const BottleSize = require('../models/BottleSize');
 const { logAction } = require('../utils/auditLog');
 const { PRODUCT_TYPES } = require('../config/productionConstants');
+const { unitOfProduct } = require('../config/productUnits');
 
 const PRODUCTS = PRODUCT_TYPES;
-// SIZES used to be a hardcoded array here. Now pulled from the BottleSize
-// collection so the daily carry-forward auto-creates a row for any active
-// size (including new ones like 1.5L) without a code change.
 
 function normalizeDate(dateStr) {
   const d = dateStr ? new Date(dateStr) : new Date();
@@ -56,11 +54,15 @@ exports.getDailyStock = async (req, res) => {
     const isToday = date.getTime() === today.getTime();
     const settings = (await Settings.findOne()) || {};
     const activeSizes = await BottleSize.find({ isActive: true }).sort({ sortOrder: 1, litres: 1 });
-    const SIZES = activeSizes.map(s => s.label);
+    const sizeOrder = activeSizes.map(s => s.label);
 
     const rows = [];
     for (const productType of PRODUCTS) {
-      for (const size of SIZES) {
+      // Litre products get litre sizes; weight products (Butter, Ghee) get weight sizes.
+      const unit = unitOfProduct(productType);
+      const sizes = activeSizes.filter(s => (s.unit || 'L') === unit).map(s => s.label);
+
+      for (const size of sizes) {
         let record = await DailyStock.findOne({ date, productType, size, isDeleted: { $ne: true } });
         const priceTable = settings.sellingPrices?.[productType.toLowerCase()];
         const currentPrice = priceTable?.[size] || 0;
@@ -93,7 +95,7 @@ exports.getDailyStock = async (req, res) => {
 
     rows.sort((a, b) => {
       if (a.productType !== b.productType) return a.productType.localeCompare(b.productType);
-      return SIZES.indexOf(a.size) - SIZES.indexOf(b.size);
+      return sizeOrder.indexOf(a.size) - sizeOrder.indexOf(b.size);
     });
 
     res.json(rows);

@@ -1,20 +1,16 @@
 const mongoose = require('mongoose');
 
-// Single source of truth for what bottle sizes exist and their litre
-// value. Replaces the old pattern of hardcoding ['500ml','1L','2L','3L','5L']
-// in ~6 different files (Packaging.jsx, ProductionCalculator.jsx,
-// Settings.jsx, DailyStock model enum, productionConstants.js). Adding a
-// new size (e.g. 1.5L) is now an Administrator action via Settings, not a
-// code change + deploy.
+// What sizes exist and how big each is. `unit` says which kind of product the
+// size is for: 'L' = litre sizes (500ml, 1L...), 'kg' = weight sizes (250g,
+// 1kg...) used by Butter and Ghee. For a weight size, `litres` holds the size
+// in KILOGRAMS (250g = 0.25).
 //
-// isActive (not a hard delete) mirrors how the app already treats other
-// entities with historical dependencies (Production batches are never
-// truly erasable, DailyStock/Ingredient/Packaging use soft-delete) — old
-// Production/DailyStock/Packaging records referencing a deactivated size
-// keep working, it just disappears from dropdowns for new records.
+// isActive (not a hard delete): old records using a deactivated size keep
+// working, it just disappears from dropdowns for new records.
 const bottleSizeSchema = new mongoose.Schema({
-  label: { type: String, required: true, unique: true, trim: true }, // e.g. '1.5L'
-  litres: { type: Number, required: true },                          // e.g. 1.5
+  label: { type: String, required: true, unique: true, trim: true }, // e.g. '1.5L' or '250g'
+  litres: { type: Number, required: true },                          // e.g. 1.5, or 0.25 for 250g
+  unit: { type: String, enum: ['L', 'kg'], default: 'L' },
   sortOrder: { type: Number, default: 0 },
   isActive: { type: Boolean, default: true },
   createdAt: { type: Date, default: Date.now }
