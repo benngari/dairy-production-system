@@ -35,7 +35,7 @@ async function carryForward(record) {
     if (!next || next.openingStock === prev.closingStock) break;
 
     next.openingStock = prev.closingStock;
-    next.soldQuantity = next.openingStock + next.addedStock - next.closingStock;
+    next.soldQuantity = next.openingStock + next.addedStock - (next.spoiledQuantity || 0) - next.closingStock;
     next.revenue = next.soldQuantity * next.unitPrice;
     next.updatedAt = new Date();
     await next.save();
@@ -107,13 +107,20 @@ exports.getDailyStock = async (req, res) => {
 // PUT /api/daily-stock/:id
 exports.updateDailyStock = async (req, res) => {
   try {
-    const { addedStock, closingStock } = req.body;
+    const { addedStock, closingStock, spoiledQuantity } = req.body;
     const record = await DailyStock.findById(req.params.id);
     if (!record) return res.status(404).json({ message: 'Daily stock record not found' });
 
+    if (spoiledQuantity !== undefined && !(Number(spoiledQuantity) >= 0)) {
+      return res.status(400).json({ message: 'Spoiled quantity cannot be negative' });
+    }
+
     record.addedStock = addedStock ?? record.addedStock;
     record.closingStock = closingStock ?? record.closingStock;
-    record.soldQuantity = record.openingStock + record.addedStock - record.closingStock;
+    record.spoiledQuantity = spoiledQuantity !== undefined ? Number(spoiledQuantity) : (record.spoiledQuantity || 0);
+    // Everything that left the shelf was either sold or spoiled:
+    // opening + added = sold + spoiled + closing
+    record.soldQuantity = record.openingStock + record.addedStock - record.spoiledQuantity - record.closingStock;
     record.revenue = record.soldQuantity * record.unitPrice;
     record.updatedAt = new Date();
     await record.save();
@@ -127,6 +134,7 @@ exports.updateDailyStock = async (req, res) => {
       entityId: record._id,
       entityLabel: `${record.productType} ${record.size} - ${record.date.toDateString()}`,
       details: `Sold: ${record.soldQuantity}, Revenue: KSh ${record.revenue.toFixed(2)}` +
+        (record.spoiledQuantity > 0 ? `, Spoiled: ${record.spoiledQuantity}` : '') +
         (carried.length ? ` | Opening stock carried forward to ${carried.length} later day(s)` : '')
     });
 

@@ -12,6 +12,7 @@ const dailyStockSchema = new mongoose.Schema({
   addedStock: { type: Number, default: 0 },
   closingStock: { type: Number, default: 0 },
   soldQuantity: { type: Number, default: 0 },
+    spoiledQuantity: { type: Number, default: 0 },
   unitPrice: { type: Number, default: 0 },
   revenue: { type: Number, default: 0 },
   recordedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },

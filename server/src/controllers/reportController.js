@@ -268,12 +268,13 @@ async function getExportDataset(type, query) {
         { header: 'Added', key: 'addedStock', width: 10 },
         { header: 'Closing', key: 'closingStock', width: 10 },
         { header: 'Sold', key: 'soldQuantity', width: 10 },
+        { header: 'Spoiled', key: 'spoiledQuantity', width: 10 },
         { header: 'Revenue', key: 'revenue', width: 12 }
       ],
       rows: rows.map(r => ({
         dateLabel: r.date.toDateString(), dateRaw: r.date, productType: r.productType, size: r.size,
         openingStock: r.openingStock, addedStock: r.addedStock, closingStock: r.closingStock,
-        soldQuantity: r.soldQuantity, revenue: (r.revenue || 0).toFixed(2)
+        soldQuantity: r.soldQuantity, spoiledQuantity: r.spoiledQuantity || 0, revenue: (r.revenue || 0).toFixed(2)
       })),
       pdf: {
         columns: [
@@ -284,9 +285,10 @@ async function getExportDataset(type, query) {
           { key: 'addedStock', header: 'Added', w: 0.10, align: 'right', format: 'number' },
           { key: 'closingStock', header: 'Closing', w: 0.11, align: 'right', format: 'number' },
           { key: 'soldQuantity', header: 'Sold', w: 0.09, align: 'right', format: 'number' },
-          { key: 'revenue', header: 'Revenue', w: 0.22, align: 'right', format: 'money' }
+          { key: 'spoiledQuantity', header: 'Spoiled', w: 0.08, align: 'right', format: 'number' },
+          { key: 'revenue', header: 'Revenue', w: 0.14, align: 'right', format: 'money' }
         ],
-        totals: ['addedStock', 'soldQuantity', 'revenue']
+        totals: ['addedStock', 'soldQuantity', 'spoiledQuantity', 'revenue']
       }
     };
   }
