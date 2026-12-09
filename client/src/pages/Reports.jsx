@@ -735,6 +735,7 @@ const Reports = () => {
                   <th>Added</th>
                   <th>Closing</th>
                   <th>Sold</th>
+                  <th>Spoiled</th>
                   <th>Revenue</th>
                   {user?.role === 'Administrator' && <th>Actions</th>}
                 </tr>
@@ -749,6 +750,7 @@ const Reports = () => {
                     <td className="text-center">{row.addedStock}</td>
                     <td className="text-center">{row.closingStock}</td>
                     <td className="text-center">{row.soldQuantity}</td>
+                    <td className="text-center">{row.spoiledQuantity || 0}</td>
                     <td className="text-center">KSh {(row.revenue || 0).toFixed(2)}</td>
                     {user?.role === 'Administrator' && (
                       <td className="text-center">

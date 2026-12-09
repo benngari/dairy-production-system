@@ -45,14 +45,16 @@ const ProfitCalculator = () => {
 
   const getEdited = (row) => ({
     addedStock: edits[row._id]?.addedStock ?? row.addedStock,
-    closingStock: edits[row._id]?.closingStock ?? row.closingStock
+    closingStock: edits[row._id]?.closingStock ?? row.closingStock,
+    spoiledQuantity: edits[row._id]?.spoiledQuantity ?? row.spoiledQuantity ?? 0
   });
 
   const handleEditChange = (rowId, field, value) => {
     const row = rows.find(r => r._id === rowId);
+    const parsed = parseFloat(value) || 0;
     setEdits({
       ...edits,
-      [rowId]: { ...getEdited(row), [field]: parseFloat(value) || 0 }
+      [rowId]: { ...getEdited(row), [field]: field === 'spoiledQuantity' ? Math.max(0, parsed) : parsed }
     });
   };
 
@@ -98,17 +100,22 @@ const ProfitCalculator = () => {
     }
   };
 
+  // Everything that left the shelf was either sold or spoiled:
+  // opening + added = sold + spoiled + closing
   const computeSold = (row) => {
     const e = getEdited(row);
-    return row.openingStock + e.addedStock - e.closingStock;
+    return row.openingStock + e.addedStock - e.spoiledQuantity - e.closingStock;
   };
   const computeRevenue = (row) => computeSold(row) * row.unitPrice;
 
   const totals = rows.reduce((acc, row) => {
+    const spoiled = getEdited(row).spoiledQuantity;
     acc.sold += computeSold(row);
     acc.revenue += computeRevenue(row);
+    acc.spoiled += spoiled;
+    acc.spoiledValue += spoiled * row.unitPrice;
     return acc;
-  }, { sold: 0, revenue: 0 });
+  }, { sold: 0, revenue: 0, spoiled: 0, spoiledValue: 0 });
 
   const hasUnsavedChanges = Object.keys(edits).length > 0;
   const yoghurtRows = rows.filter(r => r.productType === 'Yoghurt');
@@ -137,6 +144,7 @@ const ProfitCalculator = () => {
             <th>Opening Stock</th>
             <th>Add Stock</th>
             <th>Closing Stock</th>
+            <th>Spoiled</th>
             <th>Sold</th>
             <th>Unit Price</th>
             <th>Revenue</th>
@@ -165,6 +173,16 @@ const ProfitCalculator = () => {
                     type="number"
                     value={e.closingStock}
                     onChange={(ev) => handleEditChange(row._id, 'closingStock', ev.target.value)}
+                    className="border p-1 rounded w-16 text-center"
+                  />
+                </td>
+                <td className="text-center">
+                  <input
+                    type="number"
+                    min="0"
+                    value={e.spoiledQuantity}
+                    onChange={(ev) => handleEditChange(row._id, 'spoiledQuantity', ev.target.value)}
+                    aria-label={`Spoiled ${row.productType} ${row.size}`}
                     className="border p-1 rounded w-16 text-center"
                   />
                 </td>
@@ -235,6 +253,7 @@ const ProfitCalculator = () => {
             </div>
             <p className="text-xs text-gray-500 flex-1 min-w-[200px]">
               Opening stock is carried forward automatically from the previous day's closing stock.
+              Put bottles that went bad under <strong>Spoiled</strong>: they are not counted as sold.
             </p>
             <button
               onClick={handleSaveAll}
@@ -267,7 +286,7 @@ const ProfitCalculator = () => {
               {butterRows.length > 0 && renderTable('Butter', butterRows)}
               {gheeRows.length > 0 && renderTable('Ghee', gheeRows)}
 
-              <div className="bg-white p-4 rounded shadow grid grid-cols-2 gap-4">
+              <div className="bg-white p-4 rounded shadow grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div>
                   <h3 className="text-gray-500 text-sm">Total Units Sold — {isToday ? 'Today' : prettyDay(date)}</h3>
                   <p className="text-2xl font-bold">{totals.sold}</p>
@@ -275,6 +294,13 @@ const ProfitCalculator = () => {
                 <div>
                   <h3 className="text-gray-500 text-sm">Total Revenue — {isToday ? 'Today' : prettyDay(date)}</h3>
                   <p className="text-2xl font-bold text-green-600">KSh {totals.revenue.toFixed(2)}</p>
+                </div>
+                <div>
+                  <h3 className="text-gray-500 text-sm">Total Spoiled — {isToday ? 'Today' : prettyDay(date)}</h3>
+                  <p className="text-2xl font-bold text-red-600">{totals.spoiled}</p>
+                  {totals.spoiled > 0 && (
+                    <p className="text-xs text-gray-500">≈ KSh {totals.spoiledValue.toFixed(2)} at selling price</p>
+                  )}
                 </div>
               </div>
             </>
