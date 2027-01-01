@@ -48,6 +48,9 @@ const Dashboard = () => {
         {data.today.outputKg > 0 && (
           <StatCard label="Butter/Ghee Today" value={`${data.today.outputKg.toFixed(2)} kg`} />
         )}
+        {data.today.spoiledValue > 0 && (
+          <StatCard label="Spoilt Milk Today" value={`${data.today.spoiledLitres.toFixed(1)} L · KSh ${data.today.spoiledValue.toFixed(0)}`} />
+        )}
         <StatCard label="Revenue Today" value={`KSh ${(data.today.revenue || 0).toFixed(0)}`} />
         <StatCard
           label="Profit Today"
@@ -75,6 +78,9 @@ const Dashboard = () => {
           />
           <StatCard label="Bottles Produced" value={data.totalBottlesProduced || 0} />
           <StatCard label="Remaining Product" value={`${(totals.totalRemainingProduct || 0).toFixed(2)} L`} />
+          {totals.totalSpoiledValue > 0 && (
+            <StatCard label="Spoilt Milk (All Time)" value={`KSh ${totals.totalSpoiledValue.toFixed(0)}`} />
+          )}
           {totals.totalRemainingKg > 0 && (
             <StatCard label="Remaining (kg)" value={`${totals.totalRemainingKg.toFixed(2)} kg`} />
           )}

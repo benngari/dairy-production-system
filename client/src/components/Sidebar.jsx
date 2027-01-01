@@ -6,7 +6,9 @@ const LOGO_URL = 'https://res.cloudinary.com/dd4b2ssdy/image/upload/v1785325104/
 
 const Sidebar = ({ isOpen, onClose }) => {
   const { user } = useAuth();
-  const links = [
+  // A shop attendant sees one menu item only: the Shop.
+  const isShopOnly = user?.role === 'Shop Attendant';
+  const links = isShopOnly ? [{ to: '/shop', label: 'Shop', icon: '🛒' }] : [
     { to: '/', label: 'Dashboard', icon: '📊' },
     { to: '/formula-builder', label: 'Formula Builder', icon: '📝' },
     { to: '/production', label: 'Production Calculator', icon: '🧮' },
@@ -16,6 +18,7 @@ const Sidebar = ({ isOpen, onClose }) => {
     { to: '/reports', label: 'Reports', icon: '📈' },
   ];
   if (user?.role === 'Administrator' || user?.role === 'Manager') {
+    links.push({ to: '/shop', label: 'Shop', icon: '🛒' });
     links.push({ to: '/settings', label: 'Settings', icon: '⚙️' });
   }
   if (user?.role === 'Administrator') {

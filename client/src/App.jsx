@@ -7,7 +7,8 @@ import ProtectedRoute from './components/ProtectedRoute';
 import Layout from './components/Layout';
 import Login from './pages/Login';
 import Register from './pages/Register';
-import Dashboard from './pages/Dashboard';
+import DashboardSwitch from './pages/DashboardSwitch';
+import Shop from './pages/Shop';
 import FormulaBuilder from './pages/FormulaBuilder';
 import ProductionCalculator from './pages/ProductionCalculator';
 import Inventory from './pages/Inventory';
@@ -22,6 +23,8 @@ import Trash from './pages/Trash';
 function AppRoutes() {
   const { user } = useAuth();
   const isAdmin = user?.role === 'Administrator';
+  const isStaff = user?.role === 'Administrator' || user?.role === 'Manager';
+  const isShopOnly = user?.role === 'Shop Attendant';
   return (
     <Routes>
       <Route path="/login" element={!user ? <Login /> : <Navigate to="/" />} />
@@ -31,7 +34,16 @@ function AppRoutes() {
           <Layout />
         </ProtectedRoute>
       }>
-        <Route index element={<Dashboard />} />
+        {isShopOnly ? (
+          <>
+            {/* A shop attendant only ever sees the Shop; every other address goes there. */}
+            <Route index element={<Navigate to="/shop" replace />} />
+            <Route path="shop" element={<Shop />} />
+            <Route path="*" element={<Navigate to="/shop" replace />} />
+          </>
+        ) : (
+          <>
+        <Route index element={<DashboardSwitch />} />
         <Route path="formula-builder" element={<FormulaBuilder />} />
         <Route path="production" element={<ProductionCalculator />} />
         <Route path="inventory" element={<Inventory />} />
@@ -42,6 +54,9 @@ function AppRoutes() {
         <Route path="users" element={isAdmin ? <Users /> : <Navigate to="/" />} />
         <Route path="audit-log" element={isAdmin ? <AuditLog /> : <Navigate to="/" />} />
         <Route path="trash" element={isAdmin ? <Trash /> : <Navigate to="/" />} />
+        <Route path="shop" element={isStaff ? <Shop /> : <Navigate to="/" />} />
+          </>
+        )}
       </Route>
     </Routes>
   );

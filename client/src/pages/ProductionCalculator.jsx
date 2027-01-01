@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import api from '../api/client';
 import toast from 'react-hot-toast';
 import MultiSelect from '../components/MultiSelect';
+import SpoiltMilk from '../components/SpoiltMilk';
 import { todayString, prettyDay, relativeDay } from '../utils/dates';
 
 const FLAVOUR_COLOUR_MAP = {
@@ -187,7 +188,7 @@ const ProductionCalculator = () => {
     <div>
       <div className="flex items-center justify-between mb-4">
         <h1 className="text-2xl font-bold">Production Calculator</h1>
-        <div className="flex space-x-2 text-sm">
+        <div className="flex flex-wrap gap-2 text-sm justify-end">
           <button
             onClick={() => setCalcMode('batch')}
             className={`px-3 py-1 rounded ${calcMode === 'batch' ? 'bg-green-600 text-white' : 'bg-gray-200'}`}
@@ -199,6 +200,12 @@ const ProductionCalculator = () => {
             className={`px-3 py-1 rounded ${calcMode === 'recipe' ? 'bg-green-600 text-white' : 'bg-gray-200'}`}
           >
             Custom Recipe (legacy)
+          </button>
+          <button
+            onClick={() => setCalcMode('spoilage')}
+            className={`px-3 py-1 rounded ${calcMode === 'spoilage' ? 'bg-red-600 text-white' : 'bg-gray-200'}`}
+          >
+            Spoilt Milk
           </button>
         </div>
       </div>
@@ -427,6 +434,8 @@ const ProductionCalculator = () => {
           )}
         </>
       )}
+
+      {calcMode === 'spoilage' && <SpoiltMilk />}
 
       {calcMode === 'recipe' && (
         <>

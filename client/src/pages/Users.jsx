@@ -4,7 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import toast from 'react-hot-toast';
 import TableSkeleton from '../components/TableSkeleton';
 
-const ROLES = ['Administrator', 'Manager', 'Production Operator', 'Store Keeper'];
+const ROLES = ['Administrator', 'Manager', 'Production Operator', 'Store Keeper', 'Shop Attendant'];
 
 const Users = () => {
   const { user: currentUser } = useAuth();

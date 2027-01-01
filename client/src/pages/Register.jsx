@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { Link, useNavigate } from 'react-router-dom';
 
-const ROLES = ['Manager', 'Production Operator', 'Store Keeper'];
+const ROLES = ['Manager', 'Production Operator', 'Store Keeper', 'Shop Attendant'];
 
 // Cloudinary image URL (same as Login.jsx)
 const FARM_IMAGE_URL = 'https://res.cloudinary.com/dd4b2ssdy/image/upload/v1785281237/agro1_d5fnzf.jpg';

@@ -138,6 +138,9 @@ const Reports = () => {
   const [dailyStockHistory, setDailyStockHistory] = useState([]);
   const [dailyStockSummary, setDailyStockSummary] = useState([]);
   const [dailyStockLoading, setDailyStockLoading] = useState(false);
+  const [shopSales, setShopSales] = useState([]);
+  const [shopSummary, setShopSummary] = useState([]);
+  const [shopLoading, setShopLoading] = useState(false);
 
   // --- WhatsApp share state (shared across tabs — only one tab is ever
   // visible at a time, same pattern as the rest of this component) ---
@@ -151,6 +154,13 @@ const Reports = () => {
 
   const { user } = useAuth();
 
+  // Shop reports are for Administrators and Managers only.
+  const isStaff = ['Administrator', 'Manager'].includes(user?.role);
+  const shopTabs = [
+    { id: 'shop-sales', label: 'Shop Sales' },
+    { id: 'shop-summary', label: 'Shop Summary' }
+  ];
+
   // Paging for the lists that grow every day. They go back to page 1 when the
   // date filter / period changes, and step back automatically if the last
   // item on the last page is deleted.
@@ -158,6 +168,8 @@ const Reports = () => {
   const summaryPager = usePagination(summary, 25, [period]);
   const dailyTotalsPager = usePagination(dailyStockSummary, 25, [startDate, endDate]);
   const dailyDetailPager = usePagination(dailyStockHistory, 50, [startDate, endDate]);
+  const shopSalesPager = usePagination(shopSales, 25, [startDate, endDate]);
+  const shopSummaryPager = usePagination(shopSummary, 25, [period]);
 
   useEffect(() => {
     fetchHistory();
@@ -181,6 +193,8 @@ const Reports = () => {
     if (tab === 'ingredients') fetchIngredientUsage();
     if (tab === 'consumption') fetchConsumption();
     if (tab === 'daily-stock') fetchDailyStockData();
+    if (tab === 'shop-sales' && isStaff) fetchShopSales();
+    if (tab === 'shop-summary' && isStaff) fetchShopSummary();
   }, [tab, period]);
 
   const fetchHistory = async () => {
@@ -280,14 +294,51 @@ const Reports = () => {
     }
   };
 
+  const fetchShopSales = async () => {
+    setShopLoading(true);
+    try {
+      const params = new URLSearchParams();
+      if (startDate && endDate) {
+        params.append('startDate', startDate);
+        params.append('endDate', endDate);
+      }
+      const res = await api.get(`/shop/reports/history?${params}`);
+      setShopSales(res.data || []);
+    } catch (err) {
+      setShopSales([]);
+    } finally {
+      setShopLoading(false);
+    }
+  };
+
+  const fetchShopSummary = async () => {
+    setShopLoading(true);
+    try {
+      const res = await api.get(`/shop/reports/summary?period=${period}`);
+      setShopSummary(res.data || []);
+    } catch (err) {
+      setShopSummary([]);
+    } finally {
+      setShopLoading(false);
+    }
+  };
   // Generic export — builds the query string from whichever filters are
   // relevant to the currently active tab, so every report type can export.
   const buildExportParams = () => {
+    const typeByTab = {
+      history: 'production-history',
+      summary: 'summary',
+      ingredients: 'ingredient-usage',
+      consumption: 'inventory-consumption',
+      'daily-stock': 'daily-stock',
+      'shop-sales': 'shop-sales',
+      'shop-summary': 'shop-summary'
+    };
     const params = new URLSearchParams();
-    params.append('type', tab === 'history' ? 'production-history' : tab === 'summary' ? 'summary' : tab === 'ingredients' ? 'ingredient-usage' : tab === 'consumption' ? 'inventory-consumption' : 'daily-stock');
+    params.append('type', typeByTab[tab] || 'production-history');
     if (startDate) params.append('startDate', startDate);
     if (endDate) params.append('endDate', endDate);
-    if (tab === 'summary') params.append('period', period);
+    if (tab === 'summary' || tab === 'shop-summary') params.append('period', period);
     return params;
   };
 
@@ -463,8 +514,8 @@ const Reports = () => {
     <div>
       <h1 className="text-2xl font-bold mb-4">Reports</h1>
 
-      <div className="flex space-x-2 mb-4">
-        {tabs.map(t => (
+      <div className="flex flex-wrap gap-2 mb-4">
+        {[...tabs, ...(isStaff ? shopTabs : [])].map(t => (
           <button
             key={t.id}
             onClick={() => setTab(t.id)}
@@ -671,6 +722,112 @@ const Reports = () => {
         </>
       )}
 
+      {tab === 'shop-sales' && isStaff && (
+        <>
+          <div className="bg-white p-4 rounded shadow mb-4 flex flex-wrap gap-4 items-end">
+            <div>
+              <label className="block text-sm">Start Date</label>
+              <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} className="border p-2 rounded" />
+            </div>
+            <div>
+              <label className="block text-sm">End Date</label>
+              <input type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} className="border p-2 rounded" />
+            </div>
+            <button onClick={fetchShopSales} className="bg-blue-600 text-white px-4 py-2 rounded">Filter</button>
+            <ExportButtons {...exportButtonProps} />
+          </div>
+
+          {shopLoading ? (
+            <TableSkeleton rows={6} cols={8} />
+          ) : shopSales.length === 0 ? (
+            <EmptyState icon="🛒" title="No shop sales for this range" subtitle="Sales recorded in the Shop will show up here." />
+          ) : (
+          <>
+          <p className="text-sm text-gray-600 mb-2">
+            Total sales in this list: <strong>KSh {shopSales.reduce((sum, r) => sum + (r.total || 0), 0).toFixed(2)}</strong>
+          </p>
+          <table className="min-w-full bg-white shadow rounded text-sm">
+            <thead>
+              <tr className="border-b">
+                <th className="p-2 text-left">Date</th>
+                <th className="text-left">Item</th>
+                <th>Qty</th>
+                <th>Litres / kg</th>
+                <th>Price</th>
+                <th>Total</th>
+                <th>Sold by</th>
+              </tr>
+            </thead>
+            <tbody>
+              {shopSalesPager.items.map((s) => (
+                <tr key={s._id} className="border-b">
+                  <td className="p-2">{new Date(s.date).toLocaleDateString()}</td>
+                  <td>{s.productType} {s.size}</td>
+                  <td className="text-center">{s.quantity}</td>
+                  <td className="text-center">{s.amount} {s.unit}</td>
+                  <td className="text-center">KSh {s.unitPrice.toFixed(2)}</td>
+                  <td className="text-center font-medium">KSh {s.total.toFixed(2)}</td>
+                  <td className="text-center">{s.soldByName || '-'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <Pagination pager={shopSalesPager} />
+          </>
+          )}
+        </>
+      )}
+
+      {tab === 'shop-summary' && isStaff && (
+        <>
+          <div className="mb-4 flex flex-wrap gap-2 items-center justify-between">
+            <div className="flex space-x-2">
+              {['daily', 'weekly', 'monthly'].map(p => (
+                <button
+                  key={p}
+                  onClick={() => setPeriod(p)}
+                  className={`px-3 py-1 rounded text-sm capitalize ${period === p ? 'bg-blue-600 text-white' : 'bg-gray-200'}`}
+                >
+                  {p}
+                </button>
+              ))}
+            </div>
+            <ExportButtons {...exportButtonProps} />
+          </div>
+
+          {shopLoading ? (
+            <TableSkeleton rows={5} cols={5} />
+          ) : shopSummary.length === 0 ? (
+            <EmptyState icon="🛒" title="No shop sales yet" subtitle="Once the shop records sales, they are rolled up here by day, week or month." />
+          ) : (
+          <>
+          <table className="min-w-full bg-white shadow rounded text-sm">
+            <thead>
+              <tr className="border-b">
+                <th className="p-2 text-left">Period</th>
+                <th className="text-left">Product</th>
+                <th>Items sold</th>
+                <th>Litres / kg</th>
+                <th>Sales</th>
+              </tr>
+            </thead>
+            <tbody>
+              {shopSummaryPager.items.map((r, idx) => (
+                <tr key={idx} className="border-b">
+                  <td className="p-2">{r._id.period}</td>
+                  <td>{r._id.productType}</td>
+                  <td className="text-center">{r.items}</td>
+                  <td className="text-center">{r.amount.toFixed(2)}</td>
+                  <td className="text-center font-medium">KSh {r.total.toFixed(2)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <Pagination pager={shopSummaryPager} />
+          </>
+          )}
+        </>
+      )}
       {tab === 'daily-stock' && (
         <div className="space-y-4">
           <div className="bg-white p-4 rounded shadow flex flex-wrap gap-4 items-end">
