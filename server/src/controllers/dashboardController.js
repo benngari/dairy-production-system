@@ -2,6 +2,7 @@ const Production = require('../models/Production');
 const Ingredient = require('../models/Ingredient');
 const Packaging = require('../models/Packaging');
 const ProductionHistory = require('../models/ProductionHistory');
+const MilkSpoilage = require('../models/MilkSpoilage');
 const { PRODUCT_TYPES } = require('../config/productionConstants');
 const { WEIGHT_PRODUCTS } = require('../config/productUnits');
 
@@ -21,6 +22,17 @@ exports.getDashboardData = async (req, res) => {
     const totalOutputKg = todayProductions.filter(isWeight).reduce((sum, p) => sum + (p.producedQuantity || 0), 0);
     const totalRevenue = todayProductions.reduce((sum, p) => sum + (p.revenue?.totalRevenue || 0), 0);
     const totalProfit = todayProductions.reduce((sum, p) => sum + (p.profit || 0), 0);
+
+    // Spoilt raw milk is a straight loss (litres x raw-milk price, no revenue),
+    // so it comes off the profit.
+    const todaySpoilage = await MilkSpoilage.find({ date: { $gte: today, $lt: tomorrow } });
+    const spoiledLitresToday = todaySpoilage.reduce((sum, e) => sum + (e.litres || 0), 0);
+    const spoiledValueToday = todaySpoilage.reduce((sum, e) => sum + (e.totalLoss || 0), 0);
+    const allSpoilage = await MilkSpoilage.aggregate([
+      { $group: { _id: null, litres: { $sum: '$litres' }, loss: { $sum: '$totalLoss' } } }
+    ]);
+    const spoiledLitresAll = allSpoilage[0]?.litres || 0;
+    const spoiledValueAll = allSpoilage[0]?.loss || 0;
 
     const allIngredients = await Ingredient.find();
     const lowStock = allIngredients.filter(ing => ing.stock < ing.minStock);
@@ -104,7 +116,9 @@ exports.getDashboardData = async (req, res) => {
                 output: totalOutput,
         outputKg: totalOutputKg,
         revenue: totalRevenue,
-        profit: totalProfit
+        profit: totalProfit - spoiledValueToday,
+        spoiledLitres: spoiledLitresToday,
+        spoiledValue: spoiledValueToday
       },
       lowStock,
       lowStockPackaging,
@@ -112,7 +126,12 @@ exports.getDashboardData = async (req, res) => {
       weeklyData: weekProductions,
       twoWeekData: twoWeekProductions,
       last30Data: last30Productions,
-      overallTotals,
+      overallTotals: {
+        ...overallTotals,
+        totalProfit: overallTotals.totalProfit - spoiledValueAll,
+        totalSpoiledValue: spoiledValueAll,
+        totalSpoiledLitres: spoiledLitresAll
+      },
       bottlesProducedBySize: bottlesProducedAgg,
       totalBottlesProduced,
       bottleInventory: allPackaging

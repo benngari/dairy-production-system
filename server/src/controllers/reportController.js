@@ -4,6 +4,7 @@ const Production = require('../models/Production');
 const Ingredient = require('../models/Ingredient');
 const Packaging = require('../models/Packaging');
 const DailyStock = require('../models/DailyStock');
+const ShopSale = require('../models/ShopSale');
 const { PRODUCT_TYPES } = require('../config/productionConstants');
 const ExcelJS = require('exceljs');
 const PDFDocument = require('pdfkit');
@@ -293,6 +294,89 @@ async function getExportDataset(type, query) {
     };
   }
 
+  if (type === 'shop-sales') {
+    const filter = {};
+    if (startDate && endDate) {
+      filter.date = { $gte: new Date(startDate), $lte: new Date(`${endDate}T23:59:59.999Z`) };
+    }
+    const rows = await ShopSale.find(filter).sort({ date: -1, createdAt: -1 });
+    return {
+      title: 'Shop Sales Report',
+      subtitle: `${rangeSubtitle(startDate, endDate)}  |  Amounts in KSh`,
+      columns: [
+        { header: 'Date', key: 'dateLabel', width: 15 },
+        { header: 'Product', key: 'productType', width: 12 },
+        { header: 'Size', key: 'size', width: 10 },
+        { header: 'Quantity', key: 'quantity', width: 10 },
+        { header: 'Amount', key: 'amount', width: 10 },
+        { header: 'Unit', key: 'unit', width: 8 },
+        { header: 'Price', key: 'unitPrice', width: 10 },
+        { header: 'Total', key: 'total', width: 12 },
+        { header: 'Sold by', key: 'soldByName', width: 20 }
+      ],
+      rows: rows.map(r => ({
+        dateLabel: r.date.toDateString(), dateRaw: r.date, productType: r.productType, size: r.size,
+        quantity: r.quantity, amount: r.amount, unit: r.unit, unitPrice: r.unitPrice, total: r.total,
+        soldByName: r.soldByName || ''
+      })),
+      pdf: {
+        layout: 'landscape',
+        columns: [
+          { key: 'dateRaw', header: 'Date', w: 0.11, format: 'date' },
+          { key: 'productType', header: 'Product', w: 0.11 },
+          { key: 'size', header: 'Size', w: 0.08 },
+          { key: 'quantity', header: 'Quantity', w: 0.09, align: 'right', format: 'number' },
+          { key: 'amount', header: 'Amount', w: 0.09, align: 'right', format: 'number' },
+          { key: 'unit', header: 'Unit', w: 0.06 },
+          { key: 'unitPrice', header: 'Price', w: 0.11, align: 'right', format: 'money' },
+          { key: 'total', header: 'Total', w: 0.13, align: 'right', format: 'money' },
+          { key: 'soldByName', header: 'Sold by', w: 0.22 }
+        ],
+        totals: ['quantity', 'total']
+      }
+    };
+  }
+
+  if (type === 'shop-summary') {
+    const formatMap = { daily: '%Y-%m-%d', weekly: '%Y-%U', monthly: '%Y-%m' };
+    const format = formatMap[period] || formatMap.daily;
+    const rows = await ShopSale.aggregate([
+      { $group: {
+          _id: { period: { $dateToString: { format, date: '$date' } }, productType: '$productType' },
+          items: { $sum: '$quantity' },
+          amount: { $sum: '$amount' },
+          total: { $sum: '$total' }
+        }
+      },
+      { $sort: { '_id.period': -1, '_id.productType': 1 } }
+    ]);
+    const label = period ? period.charAt(0).toUpperCase() + period.slice(1) : 'Daily';
+    return {
+      title: `${label} Shop Summary`,
+      subtitle: `${label} shop sales by product  |  Amounts in KSh`,
+      columns: [
+        { header: 'Period', key: 'periodLabel', width: 15 },
+        { header: 'Product', key: 'productType', width: 15 },
+        { header: 'Items sold', key: 'items', width: 12 },
+        { header: 'Amount (L / kg)', key: 'amount', width: 16 },
+        { header: 'Sales', key: 'total', width: 14 }
+      ],
+      rows: rows.map(r => ({
+        periodLabel: r._id.period, productType: r._id.productType, items: r.items,
+        amount: Math.round(r.amount * 100) / 100, total: Math.round(r.total * 100) / 100
+      })),
+      pdf: {
+        columns: [
+          { key: 'periodLabel', header: 'Period', w: 0.20 },
+          { key: 'productType', header: 'Product', w: 0.20 },
+          { key: 'items', header: 'Items sold', w: 0.15, align: 'right', format: 'number' },
+          { key: 'amount', header: 'Amount (L / kg)', w: 0.20, align: 'right', format: 'number' },
+          { key: 'total', header: 'Sales', w: 0.25, align: 'right', format: 'money' }
+        ],
+        totals: ['items', 'total']
+      }
+    };
+  }
   // Default: production-history
   const filter = {};
   if (startDate && endDate) {

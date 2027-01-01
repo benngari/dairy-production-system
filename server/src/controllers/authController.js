@@ -2,7 +2,7 @@ const User = require('../models/User');
 const jwt = require('jsonwebtoken');
 const AuditLog = require('../models/AuditLog');
 
-const ALLOWED_SELF_REGISTER_ROLES = ['Manager', 'Production Operator', 'Store Keeper'];
+const ALLOWED_SELF_REGISTER_ROLES = ['Manager', 'Production Operator', 'Store Keeper', 'Shop Attendant'];
 
 exports.register = async (req, res) => {
   try {

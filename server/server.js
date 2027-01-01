@@ -16,6 +16,8 @@ const userRoutes = require('./src/routes/users');
 const auditLogRoutes = require('./src/routes/auditLog');
 const dailyStockRoutes = require('./src/routes/dailyStock');
 const bottleSizeRoutes = require('./src/routes/bottleSizes');
+const spoilageRoutes = require('./src/routes/milkSpoilage');
+const shopRoutes = require('./src/routes/shop');
 const BottleSize = require('./src/models/BottleSize');
 
 const app = express();
@@ -96,6 +98,8 @@ app.use('/api/users', userRoutes);
 app.use('/api/audit-log', auditLogRoutes);
 app.use('/api/daily-stock', dailyStockRoutes);
 app.use('/api/bottle-sizes', bottleSizeRoutes);
+app.use('/api/spoilage', spoilageRoutes);
+app.use('/api/shop', shopRoutes);
 
 app.use((err, req, res, next) => {
   console.error(err.stack);

@@ -13,7 +13,7 @@ exports.getUsers = async (req, res) => {
 exports.updateUserRole = async (req, res) => {
   try {
     const { role } = req.body;
-    const allowedRoles = ['Administrator', 'Manager', 'Production Operator', 'Store Keeper'];
+    const allowedRoles = ['Administrator', 'Manager', 'Production Operator', 'Store Keeper', 'Shop Attendant'];
     if (!allowedRoles.includes(role)) {
       return res.status(400).json({ message: 'Invalid role' });
     }
